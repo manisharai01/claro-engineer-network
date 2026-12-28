@@ -4,7 +4,7 @@ import { chunksOf, readList, readWebsite } from '../src/server/agents/reader.ts'
 import type { Db } from '../src/server/db.ts'
 import { sourceByKey } from '../src/server/sources.ts'
 import { runAgent, tool } from '../src/server/llm.ts'
-import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown } from '../src/server/tools/fetch.ts'
+import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown, type NetOptions } from '../src/server/tools/fetch.ts'
 import { districtFor } from '../src/server/tools/place.ts'
 import { fakeAi, fakeWeb, newDb, userOf } from './helpers/fakes.ts'
 
@@ -113,6 +113,23 @@ describe('when a site has a problem', () => {
     const net = fakeWeb({ 'https://list.example.in/robots.txt': 503, 'https://list.example.in/a': 'A long enough page. '.repeat(10) })
     await expect(readPage({ db, ai, runId: null }, 'x', 'https://list.example.in/a', net)).rejects.toBeInstanceOf(SourceDown)
     expect(net.opened).not.toContain('https://list.example.in/a')
+  })
+  it('tells a silent site from a slow download', async () => {
+    const wait = (signal: AbortSignal, ms: number) => new Promise<void>((ok, no) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason) }) })
+    const words = new TextEncoder().encode('A long enough page. '.repeat(10))
+    // Answers after `answer` ms, then needs `download` ms to send the page
+    const site = (answer: number, download: number): NetOptions => ({
+      pauseMs: 0, timeoutMs: 60, downloadMs: 200,
+      fetcher: async (url, init) => {
+        if (url.endsWith('/robots.txt')) return new Response('', { status: 404 })
+        await wait(init!.signal!, answer)
+        return new Response(new ReadableStream({ async start(c) { try { await wait(init!.signal!, download); c.enqueue(words); c.close() } catch (e) { c.error(e) } } }))
+      },
+    })
+    const read = (net: NetOptions, path: string) => readPage({ db, ai, runId: null }, 'x', `https://slow.example.in/${path}`, net)
+    expect((await read(site(0, 100), 'a')).method).toBe('auto')
+    await expect(read(site(5000, 0), 'b')).rejects.toThrow('no answer in time')
+    await expect(read(site(0, 5000), 'c')).rejects.toThrow('the download took too long')
   })
   it('stops asking the pin code service after it failed three times', async () => {
     const net = fakeWeb({ 'https://api.postalpincode.in/': silent })

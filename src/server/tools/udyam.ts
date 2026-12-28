@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { FoundBusiness } from '../../shared/types.ts'
 import { looksLikePersonName } from '../../core/match.ts'
-import { assertRobots, NotAllowed, politeFetch, reasonOf, SourceDown, type NetOptions } from './fetch.ts'
+import { assertRobots, NO_ANSWER, NotAllowed, politeFetch, reasonOf, SourceDown, type NetOptions } from './fetch.ts'
 
 /**
  * Reads the public search of the Udyam business register. No login and no CAPTCHA.
@@ -61,7 +61,8 @@ class Session {
       } catch (e) {
         if (e instanceof NotAllowed) throw e
         last = reasonOf(e)
-        if (e instanceof SourceDown) break
+        // This register is slow at times, so a silent answer gets a second try
+        if (e instanceof SourceDown && (last !== NO_ANSWER || attempt)) break
       }
     }
     throw new SourceDown(`Udyam could not be read: ${last}`)

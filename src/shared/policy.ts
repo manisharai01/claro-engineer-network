@@ -107,7 +107,8 @@ export const POLICY = {
   retention: { daysAfterReview: 30, daysIfNoReview: 60 },
 
   /** Politeness towards the sites we read. */
-  fetch: { pauseMs: 1500, timeoutMs: 25_000, retries: 2, maxBytes: 12_000_000 },
+  /** A site gets 25 seconds to answer, and then a minute to send the file. */
+  fetch: { pauseMs: 1500, timeoutMs: 25_000, downloadMs: 60_000, retries: 2, maxBytes: 12_000_000 },
 } as const
 
 export type OfferItemKey = keyof typeof POLICY.offerItems

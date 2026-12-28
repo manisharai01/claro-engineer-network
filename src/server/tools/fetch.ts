@@ -33,6 +33,8 @@ export interface NetOptions {
   /** Sites to treat as down. Used in tests and to show recovery in a demo. */
   pretendDown?: string[]
   pauseMs?: number
+  timeoutMs?: number
+  downloadMs?: number
 }
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 24)
@@ -68,10 +70,14 @@ export async function politeFetch(url: string, init: RequestInit = {}, net: NetO
     const u = await assertPublic(target, !net.fetcher)
     if (net.pretendDown?.some((h) => u.hostname === h || u.hostname.endsWith('.' + h))) throw new SourceDown(`${u.hostname} is switched off for this demo`)
     await bePolite(u.hostname, net.pauseMs ?? POLICY.fetch.pauseMs)
+    const stop = new AbortController()
+    const waiting = setTimeout(() => stop.abort(new SourceDown(NO_ANSWER)), net.timeoutMs ?? POLICY.fetch.timeoutMs)
     const res = await go(target, {
-      ...init, redirect: 'manual', signal: AbortSignal.timeout(POLICY.fetch.timeoutMs),
+      ...init, redirect: 'manual', signal: stop.signal,
       headers: { 'user-agent': USER_AGENT, accept: '*/*', ...init.headers },
-    })
+    }).finally(() => clearTimeout(waiting))
+    // The site is awake. A big file on a slow line gets more time.
+    setTimeout(() => stop.abort(new SourceDown('the download took too long')), net.downloadMs ?? POLICY.fetch.downloadMs).unref()
     const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (!to) return res
     target = new URL(to, target).href
@@ -239,7 +245,6 @@ const IN_WORDS: Record<string, string> = {
 }
 export function reasonOf(e: unknown): string {
   const err = e as Error & { cause?: { code?: string } }
-  if (err.name === 'TimeoutError') return NO_ANSWER
   const code = err.cause?.code
   if (code && /CERT|SIGNATURE|TLS/.test(code) && !IN_WORDS[code]) return 'its security certificate is not valid'
   return (code && (IN_WORDS[code] ?? code)) || err.message || 'unknown problem'
