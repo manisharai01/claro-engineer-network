@@ -1,0 +1,62 @@
+import type Anthropic from '@anthropic-ai/sdk'
+import { openLocalDb } from '../../src/server/db-local.ts'
+import type { Db } from '../../src/server/db.ts'
+import type { AiConfig } from '../../src/server/llm.ts'
+import { forgetRobots, type Fetcher, type NetOptions } from '../../src/server/tools/fetch.ts'
+
+/** A stand-in for the AI. Each test says what it answers. All names in the tests are invented. */
+export type Reply = { json: unknown } | { text: string } | { calls: { name: string; input: unknown }[] } | { stop: string }
+export type Script = (p: Anthropic.MessageCreateParamsNonStreaming, nth: number) => Reply
+
+export function fakeAi(script: Script, tokens = { in: 1000, out: 200 }): AiConfig & { asked: Anthropic.MessageCreateParamsNonStreaming[] } {
+  const asked: Anthropic.MessageCreateParamsNonStreaming[] = []
+  return {
+    asked, local: false, parallel: 2, models: { smart: 'claude-opus-5-6', fast: 'claude-haiku-5-5' },
+    client: {
+      async create(p) {
+        asked.push(structuredClone(p))
+        const r = script(p, asked.length)
+        const content = 'json' in r ? [{ type: 'text', text: JSON.stringify(r.json) }]
+          : 'text' in r ? [{ type: 'text', text: r.text }]
+            : 'calls' in r ? r.calls.map((c, i) => ({ type: 'tool_use', id: `t${asked.length}_${i}`, name: c.name, input: c.input })) : []
+        return {
+          id: 'm', type: 'message', role: 'assistant', model: p.model, content,
+          stop_reason: 'stop' in r ? r.stop : 'calls' in r ? 'tool_use' : 'end_turn', stop_sequence: null,
+          usage: { input_tokens: tokens.in, output_tokens: tokens.out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        } as unknown as Anthropic.Message
+      },
+    },
+  }
+}
+
+export const systemOf = (p: Anthropic.MessageCreateParamsNonStreaming) => String(p.system)
+export const userOf = (p: Anthropic.MessageCreateParamsNonStreaming) => String(p.messages[0]!.content)
+/** Results of the tools the agent called in its last turn. */
+export const lastResults = (p: Anthropic.MessageCreateParamsNonStreaming): string[] => {
+  const c = p.messages.at(-1)!.content
+  return Array.isArray(c) ? c.map((b) => (b.type === 'tool_result' ? String(b.content) : '')).filter(Boolean) : []
+}
+
+/** A stand-in for the web: address starts with key, value is the page or a status code. */
+export function fakeWeb(pages: Record<string, string | number | (() => string | number)>): NetOptions & { opened: string[] } {
+  forgetRobots()
+  const opened: string[] = []
+  const fetcher: Fetcher = async (url) => {
+    opened.push(url)
+    const key = Object.keys(pages).filter((k) => url.startsWith(k)).sort((a, b) => b.length - a.length)[0]
+    let hit = key ? pages[key]! : 404
+    if (typeof hit === 'function') hit = hit()
+    if (typeof hit === 'number') return new Response('', { status: hit })
+    return new Response(hit, { status: 200 })
+  }
+  return { fetcher, pauseMs: 0, opened }
+}
+
+/** One database per test file, emptied before each test. Starting a new one takes over a second. */
+let shared: Promise<Db> | null = null
+export async function newDb(): Promise<Db> {
+  const db = await (shared ??= openLocalDb())
+  const tables = await db.rows<{ t: string }>("SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_local_migrations'")
+  await db.rows(`TRUNCATE ${tables.map((x) => x.t).join(', ')} RESTART IDENTITY CASCADE`)
+  return db
+}
