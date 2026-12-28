@@ -20,21 +20,21 @@ describe('matching records', () => {
     expect(r).toMatchObject({ id: null, sharesContactWith: [1] })
   })
 
-  it('"A R Enterprises" is not found inside "Star Enterprises"', () => {
-    expect(findMatch([known(1, 'STAR ENTERPRISES')], found('A R ENTERPRISES'))).toMatchObject({ id: null })
+  it('"O N Traders" is not found inside "Moon Traders"', () => {
+    expect(findMatch([known(1, 'MOON TRADERS')], found('O N TRADERS'))).toMatchObject({ id: null })
   })
 
   it('knows which names say too little', () => {
-    expect(isWeakName('A R ENTERPRISES')).toBe(true)
-    expect(isWeakName('KK Enterprises')).toBe(true)
+    expect(isWeakName('O N TRADERS')).toBe(true)
+    expect(isWeakName('QK Enterprises')).toBe(true)
     expect(isWeakName('Hillpeak Energies')).toBe(false)
     expect(isWeakName('QQQ Solar Systems')).toBe(false)
   })
 
   it('never merges a common name on the name alone, only with the same phone', () => {
-    const kk = known(1, 'KK ENTERPRISES', { phones: ['9000000001'] })
-    expect(findMatch([kk], found('K K Enterprises'))).toMatchObject({ id: null, looksLike: [1] })
-    expect(findMatch([kk], found('K K Enterprises', { phones: ['9000000001'] }))).toEqual({ id: 1, by: 'phone' })
+    const qk = known(1, 'QK ENTERPRISES', { phones: ['9000000001'] })
+    expect(findMatch([qk], found('Q K Enterprises'))).toMatchObject({ id: null, looksLike: [1] })
+    expect(findMatch([qk], found('Q K Enterprises', { phones: ['9000000001'] }))).toEqual({ id: 1, by: 'phone' })
   })
 
   it('the same name in another district is not merged, but two names for one place are', () => {
@@ -47,10 +47,10 @@ describe('matching records', () => {
   it('keeps "Green Leaf Energy" and "Green Leaf Energys" apart and asks for a second look', () => {
     expect(findMatch([known(1, 'GREEN LEAF SOLAR ENERGY')], found('M/S GREEN LEAF SOLAR ENERGYS'))).toMatchObject({ id: null, looksLike: [1] })
     expect(findMatch([known(1, 'Lakeview Corporation LLP')], found('LAKEVIEW COPORATION LLP'))).toMatchObject({ id: null, looksLike: [1] })
-    expect(findMatch([known(1, 'GREEN SOLAR ENERGY')], found('GREEN SOLAR ENERGYS'))).toMatchObject({ id: null, looksLike: [1] })
+    expect(findMatch([known(1, 'NEW SOLAR ENERGY')], found('NEW SOLAR ENERGYS'))).toMatchObject({ id: null, looksLike: [1] })
   })
   it('does not suspect two firms that only share the common words', () => {
-    for (const [a, b] of [['KK ENTERPRISES', 'JK ENTERPRISES'], ['S V R ENTERPRISES', 'A R ENTERPRISES'], ['TKM Electricals', 'TRM Electricals']]) expect(findMatch([known(1, a!)], found(b!)), `${a} and ${b}`).toMatchObject({ id: null, looksLike: [] })
+    for (const [a, b] of [['QK ENTERPRISES', 'ZK ENTERPRISES'], ['Q X R ENTERPRISES', 'Z R ENTERPRISES'], ['QKX Electricals', 'QRX Electricals']]) expect(findMatch([known(1, a!)], found(b!)), `${a} and ${b}`).toMatchObject({ id: null, looksLike: [] })
     expect(similarity('Lotus Energies', 'Lotus Irrigations')).toBeLessThan(0.88)
   })
 

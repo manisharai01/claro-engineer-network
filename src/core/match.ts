@@ -1,7 +1,7 @@
 /**
  * Decides when two records are the same business.
  * Rule of thumb: a shared phone or email plus a similar name is proof. The same name alone
- * is proof only when the name says enough. "A R Enterprises" does not.
+ * is proof only when the name says enough. "AB Enterprises" does not.
  */
 
 const LEGAL = new Set(['private', 'pvt', 'limited', 'ltd', 'llp', 'opc', 'pte', 'co', 'company', 'ms', 'p', 'the', 'and'])
@@ -34,7 +34,7 @@ export const nameKey = (name: string) => nameTokens(name).join('')
 /** The part of a name that tells it apart from others: "Lotus Bay" in "Lotus Bay Solar Systems". */
 const telling = (name: string) => nameTokens(name).filter((t) => !GENERIC.has(t) && !GENERIC.has(t.replace(/s$/, ''))).join('')
 
-/** True when the name alone cannot tell two businesses apart, for example "KK Enterprises". */
+/** True when the name alone cannot tell two businesses apart, for example "AB Enterprises". */
 export function isWeakName(name: string): boolean {
   const tokens = nameTokens(name)
   const rest = telling(name)
@@ -64,7 +64,7 @@ export function similarity(a: string, b: string): number {
   return (2 * shared) / (x.length - 1 + (y.length - 1))
 }
 
-/** Worth a second look: "Solar Energy" and "Solar Energys" are, "KK Enterprises" and "JK Enterprises" are not. */
+/** Worth a second look: "Solar Energy" and "Solar Energys" are, "AB Enterprises" and "CB Enterprises" are not. */
 function looksAlike(a: string, b: string): boolean {
   if (similarity(a, b) < LOOKS_LIKE) return false
   const [short, long] = [telling(a), telling(b)].sort((x, y) => x.length - y.length) as [string, string]
