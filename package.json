@@ -1,0 +1,41 @@
+{
+  "name": "claro-engineer-network",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AI system that finds, checks and invites solar installers. Hiring assignment, not an official Claro Energy product.",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server/local.ts",
+    "dev:web": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx --env-file=.env src/server/local.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hono/node-server": "^2.2.0",
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
+    "cheerio": "^1.2.0",
+    "hono": "^5.0.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
