@@ -139,8 +139,6 @@ export async function addTester(db: Db, campaignId: number, who: string, label: 
   })
 }
 
-export const fill = (text: string, name: string, link: string) => text.replaceAll('{name}', name).replaceAll('{link}', link)
-
 /** Notes that a person sent the message from their own phone. The system itself cannot send anything. */
 export async function markSent(db: Db, testerId: number, who: string): Promise<void> {
   const t = await db.one<{ campaign_id: number; label: string }>(
@@ -157,8 +155,6 @@ export const REASONS = ['offer', 'trust', 'time', 'other_company', 'page', 'othe
 export interface JoinView {
   name: string
   open: boolean
-  placesLeft: number
-  angle: string
   offer: { item: OfferLine['item']; qty: number; unitCost: number }[]
   state: string
   districts: string[]
@@ -169,12 +165,12 @@ export interface JoinView {
 }
 
 export async function joinView(db: Db, tok: string): Promise<JoinView> {
-  const t = await db.one<{ label: string; status: string; places: number; joined: number; angle: string; offer: OfferLine[]; state: string; district: string; code: string | null; declined_at: Date | null }>(
-    `SELECT t.label, c.status, c.places, c.joined, c.angle, c.offer, r.plan->>'state' AS state, r.plan->'districts'->>0 AS district, m.code, t.declined_at
+  const t = await db.one<{ label: string; status: string; places: number; joined: number; offer: OfferLine[]; state: string; district: string; code: string | null; declined_at: Date | null }>(
+    `SELECT t.label, c.status, c.places, c.joined, c.offer, r.plan->>'state' AS state, r.plan->'districts'->>0 AS district, m.code, t.declined_at
      FROM testers t JOIN campaigns c ON c.id = t.campaign_id JOIN runs r ON r.id = c.run_id LEFT JOIN members m ON m.tester_id = t.id WHERE t.token = $1`, [tok])
   if (!t) throw new UserError('This link does not work any more.', 404)
   return {
-    name: t.label, open: t.status === 'approved' && t.joined < t.places, placesLeft: Math.max(0, t.places - t.joined), angle: t.angle,
+    name: t.label, open: t.status === 'approved' && t.joined < t.places,
     offer: t.offer.map((o) => ({ ...o, unitCost: POLICY.offerItems[o.item].unitCost })),
     state: t.state, districts: DISTRICTS[t.state] ?? [], district: t.district, lang: langCode(t.state), memberCode: t.code, declined: !!t.declined_at,
   }
@@ -287,7 +283,6 @@ export async function forgetMember(db: Db, code: string): Promise<void> {
 }
 
 export async function givePoints(db: Db, memberId: number, reason: 'training'): Promise<void> {
-  const had = await db.one('SELECT id FROM points WHERE member_id = $1 AND reason = $2', [memberId, reason])
-  if (had) throw new UserError('These points were already given.', 409)
-  await db.rows('INSERT INTO points (member_id, reason, points) VALUES ($1, $2, $3)', [memberId, reason, POLICY.points.trainingDone])
+  const given = await db.one("INSERT INTO points (member_id, reason, points) VALUES ($1, $2, $3) ON CONFLICT (member_id, reason) WHERE reason <> 'referral' DO NOTHING RETURNING id", [memberId, reason, POLICY.points.trainingDone])
+  if (!given) throw new UserError('These points were already given.', 409)
 }

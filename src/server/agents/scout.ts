@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { SCOUT } from '../../../prompts/scout.ts'
 import { POLICY } from '../../shared/policy.ts'
+import { placeName } from '../../shared/types.ts'
 import { runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { sourceByKey, type Source } from '../sources.ts'
@@ -65,17 +66,17 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const snap = await ctx.db.one<{ id: number; content: string; fetched_at: Date; added_by: string }>(
           'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC LIMIT 1', [s.key, label])
         if (!snap) {
-          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} has not been looked up for ${d} yet. The site does not let programs in. Add it on the Lookups page to get better scores.` })
+          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} has not been looked up for ${placeName(d)} yet. The site does not let programs in. Add it on the Lookups page to get better scores.` })
           return { missing: true, note: 'Nobody has looked this up yet. A person was asked to do it. Go on without it.' }
         }
         const day = new Date(snap.fetched_at).toISOString().slice(0, 10)
         if (s.type === 'deactivated') {
-          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}: list for ${plan.state} from ${day} will be used to check every business` })
+          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}: list for ${placeName(plan.state)} from ${day} will be used to check every business` })
           return { available: true, looked_up_on: day, note: 'The analyst checks every business against it.' }
         }
         const records = parsePortalList(snap.content, d)
         const r = await saveRecords(ctx, { sourceKey: s.key, sourceName: s.name, kind: s.kind, url: s.url, method: 'hand', snapshotId: snap.id, state: plan.state, records })
-        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}, ${d}: ${records.length} vendors looked up by hand on ${day}. ${r.added} new, ${r.merged} already known` })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}, ${placeName(d)}: ${records.length} vendors looked up by hand on ${day}. ${r.added} new, ${r.merged} already known` })
         return progress(r, { looked_up_on: day })
       },
     }),
@@ -90,7 +91,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const found = await searchRegister(plan.state, d, i.word, net)
         used.add('udyam')
         for (const c of found) codes.set(`${d}:${c.code}`, { ...c, district: d })
-        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${d}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing found'}` })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${placeName(d)}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing found'}` })
         return { kinds_of_work: found.map((c) => ({ code: c.code, what: c.what, businesses: c.count })) }
       },
     }),
@@ -110,7 +111,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         // Only the kept columns are stored. The raw page also has social category and gender.
         const page = await keep(ctx, 'udyam', c.url, records.map((r) => r.quote).join('\n') || '(no rows)', 'auto')
         const r = await saveRecords(ctx, { sourceKey: 'udyam', sourceName: udyam.name, kind: udyam.kind, url: c.url, method: 'auto', snapshotId: page.snapshotId, state: plan.state, records })
-        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: c.url, summary: `Udyam ${i.code} in ${d}: ${total} rows, ${personNames} left out because they are only a person's name. ${r.added} new, ${r.merged} already known` })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: c.url, summary: `Udyam ${i.code} in ${placeName(d)}: ${total} rows, ${personNames} left out because they are only a person's name. ${r.added} new, ${r.merged} already known` })
         return progress(r, { left_out_person_names: personNames })
       },
     }),

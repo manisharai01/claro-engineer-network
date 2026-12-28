@@ -1,5 +1,8 @@
 import type { OfferItemKey } from './policy.ts'
 
+/** Sources write places in capitals. People read "Hanumakonda". */
+export const placeName = (s: string) => s.toLowerCase().replace(/(^|[\s(])\w/g, (c) => c.toUpperCase())
+
 export type SourceKind = 'portal' | 'state_list' | 'older_list' | 'business_register' | 'website' | 'deactivated'
 
 /** One business as read from one source, before matching. */

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { PLANNER } from '../../../prompts/planner.ts'
 import { LANGUAGE_BY_STATE } from '../../shared/policy.ts'
 import { DISTRICTS } from '../../shared/districts.ts'
+import { placeName } from '../../shared/types.ts'
 import { askJson, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { cleanDistrict, sourcesFor } from '../sources.ts'
@@ -39,7 +40,7 @@ export async function makePlan(ctx: Ctx, goal: string): Promise<Plan> {
       system: PLANNER, user: `The goal, as typed by the operations team:\n"""${goal}"""${hint}`,
       summary: (x) => {
         const p = x as z.infer<typeof PlanAnswer>
-        return p.ok ? `${p.count} businesses in ${p.districts.join(' and ')}, ${p.state}. ${p.reliableMeans}` : `Not a goal for this system: ${p.reason}`
+        return p.ok ? `${p.count} businesses in ${p.districts.map(placeName).join(' and ')}, ${placeName(p.state ?? '')}. ${p.reliableMeans}` : `Not a goal for this system: ${p.reason}`
       },
     })
     if (!a.ok) throw new GoalRefused(a.reason || 'This goal is not something the system can do.')

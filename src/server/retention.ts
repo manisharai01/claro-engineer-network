@@ -33,7 +33,7 @@ export async function deleteEverything(db: Db): Promise<void> {
   await db.rows(`DELETE FROM settings WHERE key = 'review_date'`)
   await put(db, 'last_deleted', new Date().toISOString().slice(0, 10))
 }
-const OURS = new Set(['login_attempts', 'runs', 'steps', 'snapshots', 'extracts', 'pins', 'businesses', 'evidence', 'leads', 'segments', 'budgets', 'campaigns', 'campaign_log', 'testers', 'members', 'points', 'insights', 'hand_checks'])
+const OURS = new Set(['login_attempts', 'runs', 'steps', 'snapshots', 'extracts', 'pins', 'businesses', 'evidence', 'leads', 'segments', 'budgets', 'campaigns', 'campaign_log', 'testers', 'members', 'points', 'insights', 'jobs', 'hand_checks'])
 
 export async function deleteIfDue(db: Db, today = new Date()): Promise<boolean> {
   const { deleteOn } = await retention(db)

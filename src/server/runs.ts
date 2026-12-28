@@ -1,6 +1,8 @@
 import type { AnalystFindings, Evidence } from '../shared/types.ts'
 import { analyse } from './agents/analyst.ts'
+import { campaignPrompt } from '../../prompts/campaign.ts'
 import { planCampaigns } from './agents/campaign.ts'
+import { learn, lessons, nextVersion, type Suggestion } from './agents/learner.ts'
 import { GoalRefused, makePlan, type Plan } from './agents/planner.ts'
 import { scout } from './agents/scout.ts'
 import { json, type Db } from './db.ts'
@@ -71,7 +73,7 @@ export async function work({ db, ai, net = {} }: Deps, runId: number): Promise<v
       await next('campaign')
     }
     if (stage === 'campaign') {
-      await planCampaigns(ctx, plan)
+      await planCampaigns(ctx, plan, await lessons(ctx, plan.state))
       await next('done')
     }
     await db.rows(`UPDATE runs SET status = 'ready', finished_at = now(), lease_until = NULL WHERE id = $1`, [runId])
@@ -90,6 +92,33 @@ export async function work({ db, ai, net = {} }: Deps, runId: number): Promise<v
 export async function redoCampaigns(db: Db, runId: number): Promise<boolean> {
   const r = await db.one(`UPDATE runs SET status = 'queued', stage = 'campaign' WHERE id = $1 AND status IN ('ready', 'failed') AND stage IN ('campaign', 'done') RETURNING id`, [runId])
   return !!r
+}
+
+/** The two small AI jobs of the learning loop. They take up to a minute, so they run in the background too. */
+export async function createJob(db: Db, runId: number, kind: 'learn' | 'next_version', input: { campaignId: number; insightId?: number; picked?: number[] }, who: string): Promise<number> {
+  return (await db.one<{ id: number }>('INSERT INTO jobs (run_id, kind, input, created_by) VALUES ($1, $2, $3::jsonb, $4) RETURNING id', [runId, kind, json(input), who]))!.id
+}
+
+export async function workJob({ db, ai }: Deps, jobId: number): Promise<void> {
+  const j = await db.one<{ run_id: number; kind: 'learn' | 'next_version'; input: { campaignId: number; insightId?: number; picked?: number[] }; created_by: string }>(
+    `UPDATE jobs SET status = 'running' WHERE id = $1 AND status = 'queued' RETURNING run_id, kind, input, created_by`, [jobId])
+  if (!j) return
+  const ctx: Ctx = { db, ai, runId: j.run_id }
+  try {
+    if (j.kind === 'learn') await learn(ctx, j.input.campaignId)
+    else {
+      const plan = (await db.one<{ plan: Plan }>('SELECT plan FROM runs WHERE id = $1', [j.run_id]))!.plan
+      const insight = await db.one<{ suggestions: Suggestion[] }>('SELECT suggestions FROM insights WHERE id = $1 AND campaign_id = $2', [j.input.insightId, j.input.campaignId])
+      const picked = (insight?.suggestions ?? []).filter((_, i) => j.input.picked?.includes(i))
+      if (!picked.length) throw new Error('Pick at least one suggestion.')
+      const next = await nextVersion(ctx, plan, j.input.campaignId, picked, campaignPrompt(plan.language))
+      await db.rows('UPDATE insights SET used_in = $2, picked = $3::jsonb WHERE id = $1', [j.input.insightId, next, json(picked)])
+      await db.rows('INSERT INTO campaign_log (campaign_id, who, action, detail) VALUES ($1, $2, $3, $4::jsonb)', [next, j.created_by, 'asked for this version', json({ picked: picked.map((p) => p.what) })])
+    }
+    await db.rows(`UPDATE jobs SET status = 'done' WHERE id = $1`, [jobId])
+  } catch (e) {
+    await db.rows(`UPDATE jobs SET status = 'failed', error = $2 WHERE id = $1`, [jobId, (e as Error).message.slice(0, 400)])
+  }
 }
 
 export interface CheckItem { kind: string; subject: string; claim: string; quote: string | null; url: string | null }

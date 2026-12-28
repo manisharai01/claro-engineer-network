@@ -92,7 +92,7 @@ export async function insertCampaign(ctx: Ctx, runId: number, language: string, 
 }
 
 /** Groups the picked businesses and writes one campaign per group. Works until the checks pass. */
-export async function planCampaigns(ctx: Ctx, plan: Plan): Promise<number> {
+export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []): Promise<number> {
   const runId = ctx.runId!
   const leads = await leadFacts(ctx.db, runId, plan)
   const C = POLICY.campaign
@@ -178,7 +178,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan): Promise<number> {
     user: `Area: ${plan.districts.join(' and ')}, ${plan.state}
 All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
 Each one:
-${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}`,
+${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}`,
   })
   const left = leads.length - assignSegments(saved, leads).reduce((n, s) => n + s.members.length, 0)
   await logStep(ctx.db, runId, {

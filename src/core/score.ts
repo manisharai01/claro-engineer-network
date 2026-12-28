@@ -1,5 +1,5 @@
 import { POLICY } from '../shared/policy.ts'
-import type { AnalystFindings, Evidence, Flag, ScorePart, ScoreResult, Verdict } from '../shared/types.ts'
+import { placeName, type AnalystFindings, type Evidence, type Flag, type ScorePart, type ScoreResult, type Verdict } from '../shared/types.ts'
 
 /**
  * The trust score. Plain arithmetic over saved evidence, so the same evidence always gives the
@@ -77,7 +77,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
       label: 'Finished work nearby',
       points: band ? band[1] : 0,
       max: S.workNearby.max,
-      why: installs ? `${installs} installations in ${askedDistricts.join(' and ')}` : 'No installation count found here',
+      why: installs ? `${installs} installations in ${askedDistricts.map(placeName).join(' and ')}` : 'No installation count found here',
       evidenceIds: ids(usable.filter((e) => e.kind === 'portal')),
     })
   }
@@ -136,11 +136,11 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     const points = (websiteOk ? P.websiteLive : 0) + (local.length ? P.localPin : 0)
     const why = [
       websiteOk ? 'own website works' : 'no working website found',
-      local.length ? 'registered address is local' : elsewhere.length ? `based in ${uniq(elsewhere.map((e) => e.data.district)).join(', ')}` : 'no local address found',
+      local.length ? 'registered address is local' : elsewhere.length ? `based in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}` : 'no local address found',
     ]
     parts.push({ key: 'presence', label: 'Reachable and local', points, max: P.max, why: why.join(', '), evidenceIds: ids([...local, ...usable.filter((e) => e.kind === 'website')]) })
     if (!local.length && elsewhere.length) {
-      flags.push({ code: 'pin_outside', text: `Registered in ${uniq(elsewhere.map((e) => e.data.district)).join(', ')}, works here.`, serious: false })
+      flags.push({ code: 'pin_outside', text: `Registered in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}, works here.`, serious: false })
     }
   }
 

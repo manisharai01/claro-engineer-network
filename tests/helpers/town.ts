@@ -1,5 +1,6 @@
 import { ANALYST } from '../../prompts/analyst.ts'
 import { BACK_TRANSLATE } from '../../prompts/campaign.ts'
+import { LEARNER } from '../../prompts/learner.ts'
 import { PLANNER } from '../../prompts/planner.ts'
 import { READ_LIST, READ_WEBSITE } from '../../prompts/reader.ts'
 import { SCOUT } from '../../prompts/scout.ts'
@@ -124,6 +125,14 @@ export function townAi(over: { plan?: unknown; campaign?: Script; scout?: Script
       const one = last.some((x) => x.includes('"only_one"'))
       return { calls: [{ name: 'finish', input: { addressAgreement: one ? 'only_one' : 'same', addressReason: 'Same street and pin.', website: site, lookalikes: [], summary: 'Known by more than one source.', openQuestions: [] } }] }
     }
+    if (s === LEARNER) {
+      const sent = /Results: (\d+) sent/.exec(u)?.[1]
+      return { json: { suggestions: [
+        { change: 'message', what: 'Say in the first line where Claro Energy found the name.', because: `Of ${sent} people who got it, some did not trust it.` },
+        { change: 'offer', what: 'Put the training first, it costs less than the referral bonus.', because: 'The offer was a reason to say no.' },
+      ] } }
+    }
+    if (u.includes('Write the next version')) return { json: { angle: 'Trust first, then faster money.', whyItFits: 'Some testers did not trust the first message.', offer: [{ item: 'faster_payment', qty: 1 }], places: 20, english: ENGLISH, regional: TELUGU } }
     // Campaign manager
     campaignTurn++
     if (over.campaign) return over.campaign(p, campaignTurn)

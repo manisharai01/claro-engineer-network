@@ -214,6 +214,8 @@ CREATE TABLE points (
   points    int NOT NULL,
   at        timestamptz NOT NULL DEFAULT now()
 );
+-- Everything except bringing friends counts once, also when somebody clicks twice
+CREATE UNIQUE INDEX points_once ON points (member_id, reason) WHERE reason <> 'referral';
 
 -- What the AI learned from the results, and what a person decided about it
 CREATE TABLE insights (
@@ -221,8 +223,21 @@ CREATE TABLE insights (
   campaign_id int NOT NULL REFERENCES campaigns ON DELETE CASCADE,
   results     jsonb NOT NULL,
   suggestions jsonb NOT NULL,
+  picked      jsonb, -- the suggestions a person accepted, also used for the next goal
   used_in     int REFERENCES campaigns ON DELETE SET NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Small AI jobs a person starts with a button, for example "what should we change?"
+CREATE TABLE jobs (
+  id         serial PRIMARY KEY,
+  run_id     int NOT NULL REFERENCES runs ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('learn', 'next_version')),
+  input      jsonb NOT NULL,
+  status     text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed')),
+  error      text,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- AI outputs a person compares with the source

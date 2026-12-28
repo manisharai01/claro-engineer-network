@@ -111,3 +111,11 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
 }
 
 export const isProof = (r: Results) => r.sent >= POLICY.learning.minForProof
+
+/** Changes a manager accepted before. The campaign manager gets them for the next goal. */
+export async function lessons(ctx: Ctx, state: string): Promise<string[]> {
+  const rows = await ctx.db.rows<{ picked: Suggestion[] }>(
+    `SELECT i.picked FROM insights i JOIN campaigns c ON c.id = i.campaign_id JOIN runs r ON r.id = c.run_id
+     WHERE i.picked IS NOT NULL AND r.plan->>'state' = $1 ORDER BY i.id DESC LIMIT 5`, [state])
+  return rows.flatMap((r) => r.picked.map((p) => `${p.change}: ${p.what}`)).slice(0, 6)
+}
