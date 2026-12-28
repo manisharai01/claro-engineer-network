@@ -46,6 +46,11 @@ describe('matching records', () => {
 
   it('keeps "Green Leaf Energy" and "Green Leaf Energys" apart and asks for a second look', () => {
     expect(findMatch([known(1, 'GREEN LEAF SOLAR ENERGY')], found('M/S GREEN LEAF SOLAR ENERGYS'))).toMatchObject({ id: null, looksLike: [1] })
+    expect(findMatch([known(1, 'Lakeview Corporation LLP')], found('LAKEVIEW COPORATION LLP'))).toMatchObject({ id: null, looksLike: [1] })
+    expect(findMatch([known(1, 'GREEN SOLAR ENERGY')], found('GREEN SOLAR ENERGYS'))).toMatchObject({ id: null, looksLike: [1] })
+  })
+  it('does not suspect two firms that only share the common words', () => {
+    for (const [a, b] of [['KK ENTERPRISES', 'JK ENTERPRISES'], ['S V R ENTERPRISES', 'A R ENTERPRISES'], ['TKM Electricals', 'TRM Electricals']]) expect(findMatch([known(1, a!)], found(b!)), `${a} and ${b}`).toMatchObject({ id: null, looksLike: [] })
     expect(similarity('Lotus Energies', 'Lotus Irrigations')).toBeLessThan(0.88)
   })
 

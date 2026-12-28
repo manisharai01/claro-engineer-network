@@ -53,8 +53,10 @@ export class BudgetError extends Error { override name = 'BudgetError' }
 export class AiAnswerError extends Error { override name = 'AiAnswerError' }
 
 export function costOf(model: string, u: Anthropic.Usage): number {
-  const p = MODEL_PRICES[model]
-  if (!p) return 0 // a local model costs nothing
+  // A local model costs nothing. A Claude model without a known price counts as the dearest one,
+  // otherwise the spending limit would not see it.
+  const p = MODEL_PRICES[model] ?? (model.startsWith('claude') ? Object.values(MODEL_PRICES).sort((a, b) => b.out - a.out)[0] : undefined)
+  if (!p) return 0
   return (
     (u.input_tokens * p.in +
       u.output_tokens * p.out +
@@ -217,6 +219,7 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
     input_schema: strictSchema(z.toJSONSchema(t.input, { target: 'draft-7' })) as unknown as Anthropic.Tool.InputSchema,
   }))
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: a.user }]
+  let idle = 0
 
   for (let turn = 1; turn <= a.maxTurns; turn++) {
     const { message, model, cost, ms } = await call(
@@ -235,11 +238,13 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
 
     messages.push({ role: 'assistant', content: message.content })
     if (!uses.length) {
-      if (message.stop_reason === 'refusal') return false
+      // One reminder. An agent that still only talks costs money and gets nowhere.
+      if (message.stop_reason === 'refusal' || ++idle >= 2) return false
       messages.push({ role: 'user', content: `Continue with a tool call. When everything is done, call ${a.doneTool}.` })
       continue
     }
 
+    idle = 0
     const results: Anthropic.ToolResultBlockParam[] = []
     let finished = false
     for (const u of uses) {

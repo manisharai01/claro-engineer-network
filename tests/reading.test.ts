@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { chunksOf, readList, readWebsite } from '../src/server/agents/reader.ts'
 import type { Db } from '../src/server/db.ts'
 import { sourceByKey } from '../src/server/sources.ts'
-import { NotAllowed, parseRobots, readPage, SourceDown } from '../src/server/tools/fetch.ts'
+import { runAgent, tool } from '../src/server/llm.ts'
+import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown } from '../src/server/tools/fetch.ts'
 import { fakeAi, fakeWeb, newDb, userOf } from './helpers/fakes.ts'
 
 const list = sourceByKey('tgredco_2023')!
@@ -108,7 +110,20 @@ describe('when a site has a problem', () => {
   })
 })
 
+describe('an agent that only talks', () => {
+  it('is reminded once and then stopped, so it cannot burn money', async () => {
+    const ai = fakeAi(() => ({ text: 'I will start soon.' }))
+    const done = await runAgent({ db, ai, runId: null }, { agent: 'scout', action: 'decides', tier: 'fast', system: 's', user: 'u', tools: [tool({ name: 'done', description: 'd', input: z.object({}), run: async () => 'ok' })], maxTurns: 14, maxTokens: 100, doneTool: 'done' })
+    expect(done).toBe(false)
+    expect(ai.asked).toHaveLength(2)
+  })
+})
+
 describe('reading a website', () => {
+  it('keeps the words and links of a page, not its scripts', () => {
+    const slim = slimHtml('<html><head><title>Hillpeak</title><script>var a=1</script><style>p{}</style></head><body class="x"><!-- note --><p style="color:red">Solar <a class="b" href="tel:9000000011">Call</a></p><img src="data:abc"></body></html>')
+    expect(slim).toBe('<html><head><title>Hillpeak</title></head><body><p>Solar <a href="tel:9000000011">Call</a></p><img></body></html>')
+  })
   it('reads the first page and the contact page', async () => {
     const ai = fakeAi(() => ({ json: { companyName: 'Hillpeak Energies', phones: ['+91 90000 00001'], emails: [], address: '1-2-3 Lake Road, Hanumakonda 506001', doesSolar: true, services: ['Rooftop solar'] } }))
     const net = fakeWeb({

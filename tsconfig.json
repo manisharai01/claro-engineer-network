@@ -15,5 +15,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "netlify", "vite.config.ts"]
+  "include": ["src", "tests", "scripts", "netlify", "vite.config.ts"]
 }

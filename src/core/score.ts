@@ -168,7 +168,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
   if (input.looksLike.length) {
     flags.push({
       code: 'possible_duplicate',
-      text: `Name is almost the same as ${input.looksLike.join(', ')}. Could be one business or two.`,
+      text: `Name is almost the same as ${uniq(input.looksLike).join(', ')}. Could be one business or two.`,
       serious: contactSources.length < 2,
     })
   }

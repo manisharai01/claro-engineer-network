@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import * as cheerio from 'cheerio'
 import { POLICY } from '../../shared/policy.ts'
 import type { Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
@@ -151,7 +152,8 @@ export async function readPage(ctx: Ctx, sourceKey: string, url: string, net: Ne
         const res = await politeFetch(url, {}, net)
         if (res.status >= 500 || res.status === 429) throw new SourceDown(`the site answered ${res.status}`)
         if (!res.ok) { problem = `the site answered ${res.status}`; break }
-        const text = await toText(res)
+        const raw = await toText(res)
+        const text = sourceKey.startsWith('web:') ? slimHtml(raw) : raw
         const page = await keep(ctx, sourceKey, url, text, 'auto')
         await logStep(ctx.db, ctx.runId, {
           agent: 'scout', action: 'reads a page', url, ms: Date.now() - t0,
@@ -187,6 +189,15 @@ export async function readPage(ctx: Ctx, sourceKey: string, url: string, net: Ne
   }
   await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'reads a page', status: 'error', url, ms: Date.now() - t0, summary: `${hostOf(url)} could not be read (${problem}) and there is no older copy.` })
   throw new SourceDown(problem)
+}
+
+/** Company pages can be a megabyte of scripts. The saved copy keeps the words and the links. */
+export function slimHtml(html: string): string {
+  const $ = cheerio.load(html)
+  $('script,style,noscript,svg,iframe,template,link,meta').remove()
+  $('*').contents().filter((_, n) => n.type === 'comment').remove()
+  $('*').each((_, el) => { for (const name of Object.keys((el as { attribs?: Record<string, string> }).attribs ?? {})) if (name !== 'href') $(el).removeAttr(name) })
+  return $.html().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n')
 }
 
 export async function keep(ctx: Ctx, sourceKey: string, url: string, text: string, method: 'auto' | 'archive'): Promise<Page> {

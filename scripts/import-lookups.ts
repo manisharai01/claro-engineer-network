@@ -1,0 +1,28 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+
+/**
+ * Sends the saved hand lookups to a running app, the same way the Lookups page does.
+ *   npm run lookups                      → http://localhost:3400
+ *   npm run lookups -- https://my-site   → the hosted app
+ * Files: lookups/<source>__<STATE>__<DISTRICT>__<day>.txt, or without the district for state lists.
+ */
+const base = (process.argv[2] ?? 'http://localhost:3400').replace(/\/$/, '')
+const password = process.env.ADMIN_PASSWORD
+if (!password) throw new Error('Please set ADMIN_PASSWORD in .env. It has to be the one the app uses.')
+
+const send = async (path: string, body: unknown, cookie = '') => {
+  const r = await fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify(body) })
+  const answer = await r.json().catch(() => ({})) as { error?: string; read?: number }
+  if (!r.ok) throw new Error(`${path}: ${answer.error ?? r.status}`)
+  return { answer, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' }
+}
+
+const files = existsSync('lookups') ? readdirSync('lookups').filter((f) => f.endsWith('.txt')) : []
+if (!files.length) throw new Error('There are no files in the lookups folder.')
+const { cookie } = await send('/login', { name: 'Import', password })
+for (const f of files) {
+  const part = f.replace(/\.txt$/, '').split('__')
+  const [source, state] = part
+  const { answer } = await send('/lookups', { source, state, district: part.length > 3 ? part[2] : '', day: part.at(-1), text: readFileSync(`lookups/${f}`, 'utf8') }, cookie)
+  console.log(`${f}: ${answer.read} vendors`)
+}

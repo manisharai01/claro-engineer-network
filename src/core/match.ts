@@ -31,10 +31,13 @@ export function nameTokens(name: string): string[] {
 /** Same business name written differently gives the same key. Spaces do not count. */
 export const nameKey = (name: string) => nameTokens(name).join('')
 
+/** The part of a name that tells it apart from others: "Lotus Bay" in "Lotus Bay Solar Systems". */
+const telling = (name: string) => nameTokens(name).filter((t) => !GENERIC.has(t) && !GENERIC.has(t.replace(/s$/, ''))).join('')
+
 /** True when the name alone cannot tell two businesses apart, for example "KK Enterprises". */
 export function isWeakName(name: string): boolean {
   const tokens = nameTokens(name)
-  const rest = tokens.filter((t) => !GENERIC.has(t)).join('')
+  const rest = telling(name)
   const saysTrade = tokens.some((t) => [...TRADE].some((w) => t.includes(w) && w.length > 2))
   return rest.length < 4 && !saysTrade
 }
@@ -59,6 +62,14 @@ export function similarity(a: string, b: string): number {
   let shared = 0
   for (const [p, n] of px) shared += Math.min(n, py.get(p) ?? 0)
   return (2 * shared) / (x.length - 1 + (y.length - 1))
+}
+
+/** Worth a second look: "Solar Energy" and "Solar Energys" are, "KK Enterprises" and "JK Enterprises" are not. */
+function looksAlike(a: string, b: string): boolean {
+  if (similarity(a, b) < LOOKS_LIKE) return false
+  const [short, long] = [telling(a), telling(b)].sort((x, y) => x.length - y.length) as [string, string]
+  if (!short || short === long) return true
+  return short.length >= 4 && (long.includes(short) || similarity(short, long) >= 0.75)
 }
 
 /** Indian numbers to 10 digits. Landlines keep their area code. Returns null when it is not a number. */
@@ -137,7 +148,7 @@ export function findMatch(known: Known[], found: Omit<Known, 'id'>): MatchResult
   }
 
   for (const k of known) {
-    if (!sharesContactWith.includes(k.id) && similarity(k.name, found.name) >= LOOKS_LIKE) looksLike.push(k.id)
+    if (!sharesContactWith.includes(k.id) && looksAlike(k.name, found.name)) looksLike.push(k.id)
   }
   return { id: null, sharesContactWith, looksLike }
 }

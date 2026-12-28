@@ -52,7 +52,8 @@ export function quoteFor(name: string, text: string): string {
   })
   if (at < 0) return ''
   const line = flat(lines[at]!)
-  return (line.length < 90 ? flat(lines.slice(at, at + 4).join(' / ')) : line).slice(0, 420)
+  // The lists name a contact person. We look for businesses, so that part is not kept.
+  return (line.length < 90 ? flat(lines.slice(at, at + 4).join(' / ')) : line).replace(/(?:cont(?:act)?\.?\s*person)[^|/]*/gi, '… ').slice(0, 420).trim()
 }
 
 function clean(rec: { name: string; address: string | null; phones: string[]; emails: string[] }): FoundBusiness {

@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "tsx --env-file=.env src/server/local.ts",
     "demo": "tsx tests/demo.ts",
+    "lookups": "tsx --env-file=.env scripts/import-lookups.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
