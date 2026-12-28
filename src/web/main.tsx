@@ -1,0 +1,19 @@
+import { lazy, StrictMode, Suspense } from 'react'
+import { createRoot } from 'react-dom/client'
+import './style.css'
+import { usePath } from './ui.tsx'
+
+// People who get a link load only the small join page, not the team's screens
+const Team = lazy(() => import('./Team.tsx'))
+const Join = lazy(() => import('./pages/Join.tsx'))
+const Board = lazy(() => import('./pages/Board.tsx'))
+
+function App() {
+  const [, first, second] = usePath().split('/')
+  return (
+    <Suspense fallback={<p className="center muted">Loading…</p>}>
+      {first === 'join' && second ? <Join token={second} key={second} /> : first === 'board' && second ? <Board code={second} key={second} /> : <Team />}
+    </Suspense>
+  )
+}
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

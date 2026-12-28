@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react'
+
+/** Small shared pieces: the router, buttons that wait, notices and number formats. */
+
+const listeners = new Set<() => void>()
+export function go(path: string) {
+  history.pushState(null, '', path)
+  listeners.forEach((l) => l())
+  window.scrollTo(0, 0)
+}
+window.addEventListener('popstate', () => listeners.forEach((l) => l()))
+export function usePath() {
+  const [path, set] = useState(location.pathname)
+  useEffect(() => { const l = () => set(location.pathname); listeners.add(l); return () => { listeners.delete(l) } }, [])
+  return path
+}
+export const Link = ({ to, ...rest }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  <a href={to} {...rest} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(to) }} />
+)
+
+/** Loads data, keeps the old data on screen while reloading. */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+  const alive = useRef(0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reload = useCallback(async () => {
+    const mine = ++alive.current
+    try { const d = await load(); if (mine === alive.current) { setData(d); setError(null) } } catch (e) { if (mine === alive.current) setError(e as Error) }
+  }, deps)
+  useEffect(() => { setData(null); void reload(); return () => { alive.current++ } }, [reload])
+  return { data, error, reload, setData }
+}
+
+export function Button({ run, children, kind = 'plain', confirm, disabled, small }: { run: () => Promise<unknown> | void; children: ReactNode; kind?: 'main' | 'plain' | 'danger'; confirm?: string; disabled?: boolean; small?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  return (
+    <span className="btn-wrap">
+      <button type="button" className={`btn ${kind} ${small ? 'small' : ''}`} disabled={busy || disabled} aria-busy={busy}
+        onClick={async () => {
+          if (confirm && !window.confirm(confirm)) return
+          setBusy(true); setError('')
+          try { await run() } catch (e) { if (mounted.current) setError((e as Error).message) } finally { if (mounted.current) setBusy(false) }
+        }}>
+        {busy ? 'Please wait…' : children}
+      </button>
+      {error && <span className="error-text" role="alert">{error}</span>}
+    </span>
+  )
+}
+
+export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode }) => <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : undefined}>{children}</div>
+export const Pill = ({ tone, children }: { tone: 'good' | 'warn' | 'bad' | 'grey' | 'info'; children: ReactNode }) => <span className={`pill ${tone}`}>{children}</span>
+export const Loading = ({ error }: { error?: Error | null }) => (error ? <Notice tone="bad">{error.message}</Notice> : <p className="muted" aria-live="polite">Loading…</p>)
+export const Out = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+
+export const rs = (n: number) => '₹' + n.toLocaleString('en-IN')
+export const usd = (n: number) => (n === 0 ? '$0' : n < 0.01 ? '<$0.01' : '$' + n.toFixed(2))
+export const day = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+export const clock = (d: string) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+export { placeName as place } from '../shared/types.ts'
+export const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)

@@ -1,0 +1,91 @@
+import { useState } from 'react'
+import { api, post } from '../api.ts'
+import type { Lead } from '../types.ts'
+import { Button, day, Loading, Notice, Out, Pill, place, useLoad } from '../ui.tsx'
+
+const VERDICT = { verified: ['good', 'Verified'], needs_review: ['warn', 'Needs review'], not_enough_evidence: ['grey', 'Not enough evidence'] } as const
+const MATCH: Record<string, string> = { first: 'first record', phone: 'same phone', email: 'same email', name: 'same name', ai: 'tied by the AI' }
+const METHOD = { auto: 'read by the program', hand: 'looked up by hand', archive: 'from the Internet Archive' }
+
+function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: () => Promise<void> }) {
+  const [note, setNote] = useState(l.review_note ?? '')
+  const review = (review: 'accepted' | 'rejected' | null) => async () => { await post(`/runs/${runId}/leads/${l.id}/review`, { review, note }); await done() }
+  return (
+    <div className="lead-details">
+      {l.findings?.summary && <p className="summary">{l.findings.summary}</p>}
+      {l.result.flags.map((f) => <Notice key={f.code} tone={f.serious ? 'warn' : 'info'}>{f.text}</Notice>)}
+      <div className="two">
+        <section>
+          <h3>Why {l.score} points</h3>
+          <ul className="parts">{l.result.parts.map((p) => (
+            <li key={p.key}><span className="grow"><strong>{p.label}</strong><small className="muted">{p.why}</small></span>
+              {p.max > 0 && <meter min={0} max={p.max} value={p.points} aria-label={`${p.label}: ${p.points} of ${p.max}`} />}
+              <span className="pts">{p.points}{p.max > 0 && <span className="muted">/{p.max}</span>}</span></li>
+          ))}</ul>
+          {l.findings && <p className="small muted">Addresses: {l.findings.addressReason}{l.findings.website && <> Website: {l.findings.website.reason}</>}</p>}
+          {!!l.findings?.openQuestions.length && <><h3>Still open</h3><ul>{l.findings.openQuestions.map((q) => <li key={q}>{q}</li>)}</ul></>}
+        </section>
+        <section>
+          <h3>Evidence</h3>
+          <ul className="evidence">{l.evidence.map((e) => (
+            <li key={e.id}>
+              <Out href={e.url}>{e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {MATCH[e.matchedBy] ?? e.matchedBy}</span>
+              <blockquote>{e.quote}</blockquote>
+              {e.snapshotId && <a className="small" href={`/api/snapshots/${e.snapshotId}`} target="_blank" rel="noreferrer">our saved copy</a>}
+            </li>
+          ))}</ul>
+          <p className="small muted">{[l.phones.length && `Phone ${l.phones.join(', ')}`, l.emails.length && `email ${l.emails.join(', ')}`].filter(Boolean).join(' · ') || 'No phone or email in any source.'}</p>
+        </section>
+      </div>
+      <div className="decide">
+        <label className="grow">Note (optional)<input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Why you decided this way" /></label>
+        <Button run={review('accepted')} disabled={l.review === 'accepted'}>Accept</Button>
+        <Button run={review('rejected')} disabled={l.review === 'rejected'}>Reject</Button>
+        {l.review && <Button run={review(null)}>Undo</Button>}
+      </div>
+      {l.reviewed_by && <p className="small muted">{l.review === 'accepted' ? 'Accepted' : 'Rejected'} by {l.reviewed_by}{l.review_note ? `: ${l.review_note}` : ''}</p>}
+    </div>
+  )
+}
+
+export default function Leads({ id, changed }: { id: number; changed: () => Promise<void> }) {
+  const { data, error, reload } = useLoad<{ leads: Lead[] }>(() => api(`/runs/${id}/leads`), [id])
+  const [show, setShow] = useState<'picked' | 'verified' | 'needs_review' | 'not_enough_evidence' | 'all'>('picked')
+  const [find, setFind] = useState('')
+  const [open, setOpen] = useState<number | null>(null)
+  const [decided, setDecided] = useState(false)
+  if (!data) return <Loading error={error} />
+  const all = data.leads
+  if (!all.length) return <p className="muted">No businesses yet. They appear here when the search is finished.</p>
+  const n = (f: (l: Lead) => boolean) => all.filter(f).length
+  const filters = [['picked', 'Picked', n((l) => l.chosen)], ['verified', 'Verified', n((l) => l.verdict === 'verified')], ['needs_review', 'Needs review', n((l) => l.verdict === 'needs_review')], ['not_enough_evidence', 'Not enough evidence', n((l) => l.verdict === 'not_enough_evidence')], ['all', 'All', all.length]] as const
+  const shown = all.filter((l) => (show === 'all' || (show === 'picked' ? l.chosen : l.verdict === show)) && l.name.toLowerCase().includes(find.toLowerCase()))
+  return (
+    <>
+      <p className="muted">The score is worked out by fixed rules from the evidence. The AI collects facts and gives no points.</p>
+      <div className="filters">
+        <div className="chips" role="group" aria-label="Show">{filters.map(([k, label, count]) => <button key={k} type="button" className="chip" aria-pressed={show === k} onClick={() => setShow(k)}>{label} {count}</button>)}</div>
+        <label className="inline"><span className="hidden">Search by name</span><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search by name" /></label>
+      </div>
+      {decided && <Notice>You changed the list. On the Campaigns page you can have the campaigns written again for the new list.</Notice>}
+      <ul className="rows">
+        {shown.map((l) => {
+          const [tone, label] = VERDICT[l.verdict]
+          const installs = l.result.parts.find((p) => p.key === 'workNearby')
+          return (
+            <li key={l.id}>
+              <button type="button" className="row" aria-expanded={open === l.id} onClick={() => setOpen(open === l.id ? null : l.id)}>
+                <span className={`score ${tone}`}>{l.score}</span>
+                <span className="grow"><strong>{l.name}</strong><small className="muted">{[installs?.points ? installs.why : null, `${l.result.sources} source${l.result.sources === 1 ? '' : 's'}`, l.district && `based in ${place(l.district)}`].filter(Boolean).join(' · ')}</small></span>
+                {l.review && <Pill tone={l.review === 'accepted' ? 'good' : 'bad'}>{l.review === 'accepted' ? 'Accepted' : 'Rejected'}</Pill>}
+                <Pill tone={tone}>{label}</Pill>
+              </button>
+              {open === l.id && <Details lead={l} runId={id} done={async () => { setDecided(true); await reload(); await changed() }} />}
+            </li>
+          )
+        })}
+      </ul>
+      {!shown.length && <p className="muted">No business fits this filter.</p>}
+    </>
+  )
+}
