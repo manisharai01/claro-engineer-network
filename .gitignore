@@ -6,6 +6,8 @@ dist
 # collected business data never goes into git: it must be deletable after 30 days
 .data
 lookups
+# my own notes: video script, mail, call preparation
+notes
 *.local
 .netlify
 coverage

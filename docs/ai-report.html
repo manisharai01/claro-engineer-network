@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>AI report</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>AI report</h1>
+<p class="by">Manisha Rai · December 2026 · Engineer Network, assignment for Claro Energy</p>
+
+<h2>The run</h2>
+<p>Goal: "Find 20 reliable solar installers near Warangal and get them to join us." The system found <span class="todo">[N]</span> businesses in Warangal and Hanumakonda, checked <span class="todo">[N]</span> in depth and marked <span class="todo">[N]</span> as verified. <span class="todo">[N]</span> need a person and <span class="todo">[N]</span> have not enough evidence.</p>
+
+<h2>How often was the AI right?</h2>
+<p>The app takes every n-th answer from the whole list, so I could not choose the easy ones. I opened the source of each and compared by hand.</p>
+<table>
+<tr><th>What the AI did</th><th>Checked</th><th>Right</th><th>Wrong</th><th>Unclear</th></tr>
+<tr><td>Record read from a page (name, phone, email, address)</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td>Do two addresses agree?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td>Does this website belong to the firm?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td>Are two similar names one firm?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td>Summary of a firm</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td><strong>Together (at least 25)</strong></td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+</table>
+
+<h2>The worst mistake</h2>
+<p><span class="todo">[What happened, for which kind of record, why it matters, and what I changed because of it.]</span></p>
+
+<h2>What it cost</h2>
+<table>
+<tr><th>Part</th><th>Cost</th></tr>
+<tr><td>AI for this goal, from the step log</td><td class="todo">[$ ]</td></tr>
+<tr><td>Per verified firm (cost of the goal ÷ verified firms)</td><td class="todo">[$ / ₹ ]</td></tr>
+<tr><td>All goals together, tests included</td><td class="todo">[$ ]</td></tr>
+<tr><td>Coding tool (Claude Code)</td><td class="todo">[your plan]</td></tr>
+</table>
+
+<h2>One decision I kept away from the AI</h2>
+<p><strong>The trust score.</strong> The AI collects facts and names mismatches, but plain arithmetic gives the points. A score decides if a real business gets work, so the same evidence must always give the same score, and a manager must be able to explain it to the owner of that business. With an AI score I could do neither. The rules are 200 lines of code with their own tests, and every point links to its source.</p>
+<p>The AI also cannot change the budget, approve a campaign or send a message.</p>
+</body>
+</html>
