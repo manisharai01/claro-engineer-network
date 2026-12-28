@@ -50,7 +50,7 @@ export function lintMessage({ text, lang, kind, offer }: LintInput): string[] {
   const links = t.match(/\{link\}/g)?.length ?? 0
   if (links !== 1) errors.push(`Write {link} once, where the join link goes. Found ${links}.`)
   if (!/\bSTOP\b/.test(t)) errors.push('Say how to opt out, with the word STOP.')
-  if (!/claro/i.test(t)) errors.push('Say who is writing: Claro Energy.')
+  if (!/claro energy/i.test(t)) errors.push('Say who is writing, with the name "Claro Energy" in English letters.')
 
   const other = t.match(/\{(?!link\}|name\})[^}]*\}|\[[^\]]{2,}\]/g)
   if (other) errors.push(`Unknown placeholder ${other[0]}. Only {name} and {link} are filled in.`)
@@ -61,7 +61,7 @@ export function lintMessage({ text, lang, kind, offer }: LintInput): string[] {
 
   const allowed = allowedAmounts(offer)
   for (const a of new Set(amountsIn(t))) {
-    if (!allowed.includes(a)) errors.push(`${rupees(a)} is not part of this offer. Allowed: ${allowed.map(rupees).join(', ')}.`)
+    if (!allowed.includes(a)) errors.push(`${rupees(a)} is not money the engineer gets with this offer. ${allowed.length ? `Allowed: ${allowed.map(rupees).join(', ')}.` : 'Name no amount.'}`)
   }
 
   if (lang !== 'en') {

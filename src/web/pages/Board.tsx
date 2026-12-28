@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
 import { POLICY } from '../../shared/policy.ts'
 import { api, post } from '../api.ts'
-import { Loading, place, useLoad } from '../ui.tsx'
+import { Loading, place, useLang, useLoad } from '../ui.tsx'
 
 type Level = 'Starter' | 'Silver' | 'Gold'
 interface View {
@@ -14,10 +14,9 @@ interface View {
 /** The leaderboard of one district. First names and points only. */
 export default function Board({ code }: { code: string }) {
   const { data: v, error } = useLoad<View>(() => api(`/board/${code}`), [code])
-  const [lang, setLang] = useState<Lang>('en')
+  const [lang, setLang] = useLang(v?.lang)
   const [gone, setGone] = useState(false)
   const [problem, setProblem] = useState('')
-  useEffect(() => { if (v?.lang) setLang(v.lang) }, [v?.lang])
   const t = TEXT[lang]
   if (gone) return <main className="mobile"><section className="card"><p>{t.forgotten}</p></section></main>
   if (!v) return <main className="mobile"><Loading error={error} /></main>

@@ -130,6 +130,7 @@ async function call(ctx: Ctx, info: CallInfo, params: Omit<Anthropic.MessageCrea
     else full.output_config = { ...full.output_config, effort }
   }
   const message = await ctx.ai.client.create(full)
+  message.content ??= [] // an answer can be empty, and some servers then send no list at all
   return { message, model, cost: costOf(model, message.usage), ms: Date.now() - t0 }
 }
 
@@ -258,19 +259,21 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
       { max_tokens: a.maxTokens, system: a.system, tools, messages, ...(ctx.ai.local ? {} : { cache_control: { type: 'ephemeral' as const } }) },
       a.effort ?? 'medium',
     )
-    const uses = message.stop_reason === 'tool_use' ? message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use') : []
+    const uses = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+    const complete = message.stop_reason === 'tool_use'
     const said = textOf(message).trim()
     await logStep(ctx.db, ctx.runId, {
       agent: a.agent, action: 'decides', model, tokensIn: tokensIn(message.usage), tokensOut: message.usage.output_tokens, costUsd: cost, ms,
-      status: uses.length || message.stop_reason === 'end_turn' ? 'ok' : 'warn',
+      status: complete || message.stop_reason === 'end_turn' ? 'ok' : 'warn',
       summary: uses.length ? `${said ? said.slice(0, 300) + ' ' : ''}Next: ${uses.map((u) => u.name).join(', ')}` : said.slice(0, 400) || `Stopped: ${message.stop_reason}`,
       detail: uses.length ? { calls: uses.map((u) => ({ tool: u.name, input: u.input })) } : undefined,
     })
 
-    messages.push({ role: 'assistant', content: message.content })
+    if (message.stop_reason === 'refusal') return false
+    if (message.content.length) messages.push({ role: 'assistant', content: message.content })
     if (!uses.length) {
       // One reminder. An agent that still only talks costs money and gets nowhere.
-      if (message.stop_reason === 'refusal' || ++idle >= 2) return false
+      if (++idle >= 2) return false
       messages.push({ role: 'user', content: `Continue with a tool call. When everything is done, call ${a.doneTool}.` })
       continue
     }
@@ -280,8 +283,10 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
     let finished = false
     for (const u of uses) {
       const t = a.tools.find((x) => x.name === u.name)
-      const parsed = t?.input.safeParse(u.input)
+      let parsed = t?.input.safeParse(u.input)
+      if (!parsed?.success) parsed = t?.input.safeParse(unpacked(u.input))
       try {
+        if (!complete) throw new Error('Your answer was cut off, so nothing was done here. Write less and call it again.')
         if (!t) throw new Error(`There is no tool called ${u.name}.`)
         if (!parsed?.success) throw new Error(`Wrong input: ${z.prettifyError(parsed!.error)}`)
         const out = await t.run(parsed.data as never)
@@ -289,7 +294,9 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
         if (u.name === a.doneTool) finished = true
       } catch (e) {
         if (e instanceof BudgetError) throw e
-        results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: (e as Error).message.slice(0, 1500) })
+        const why = (e as Error).message.slice(0, 1500)
+        results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: why })
+        await logStep(ctx.db, ctx.runId, { agent: a.agent, action: 'is stopped by the checks', status: 'warn', summary: `${u.name}: ${why}` })
       }
     }
     if (finished) return true
@@ -297,6 +304,15 @@ export async function runAgent(ctx: Ctx, a: AgentInput): Promise<boolean> {
     messages.push({ role: 'user', content: left <= 2 ? [...results, { type: 'text', text: `Only ${left} turns left. Finish with ${a.doneTool}.` }] : results })
   }
   return false
+}
+
+/** Now and then a model writes an object or a list as text. Reading it here saves a round. */
+function unpacked(input: unknown): unknown {
+  if (!input || typeof input !== 'object') return input
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => {
+    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) return [k, v]
+    try { return [k, JSON.parse(v)] } catch { return [k, v] }
+  }))
 }
 
 /** Runs jobs a few at a time and keeps going when one fails. */

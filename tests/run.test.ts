@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { Db } from '../src/server/db.ts'
 import { createRun, work, type RunRow } from '../src/server/runs.ts'
 import { sourceByKey } from '../src/server/sources.ts'
-import { newDb } from './helpers/fakes.ts'
-import { addLookup, PLAN, town, townAi, VENDORS } from './helpers/town.ts'
+import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
+import { ANALYST } from '../prompts/analyst.ts'
+import { fakeAi, newDb, systemOf, userOf, type Script } from './helpers/fakes.ts'
+import { addLookup, PLAN, portalText, town, townAi, VENDORS } from './helpers/town.ts'
 
 let db: Db
 beforeEach(async () => { db = await newDb() })
@@ -55,6 +57,52 @@ describe('one goal from start to finish', () => {
   })
 })
 
+describe('what the program does not leave to the AI', () => {
+  it('reads the hand lookup of every district, also when the scout forgets one', async () => {
+    await addLookup(db, portalText(VENDORS.slice(0, 5)), 'WARANGAL')
+    await addLookup(db, portalText(VENDORS.slice(5)), 'HANUMAKONDA')
+    const id = await createRun(db, goal.replace('Hanumakonda', 'Warangal'), 'Test')
+    const scout: Script = (_, turn) => ({ calls: [turn === 1 ? { name: 'use_hand_lookup', input: { source: 'pmsuryaghar', district: 'Warangal' } } : { name: 'done', input: { note: 'Enough.' } }] })
+    await work({ db, ai: townAi({ plan: { ...PLAN, districts: ['Warangal', 'Hanumakonda'] }, scout }), net: town() }, id)
+    const steps = await log()
+    expect(steps.find((s) => s.status === 'warn' && s.summary.startsWith('done: Not yet'))!.summary).toMatch(/pmsuryaghar for HANUMAKONDA/)
+    expect(steps.filter((s) => s.action === 'uses a hand lookup').map((s) => s.summary).join(' ')).toMatch(/Warangal: 5 vendors.*Hanumakonda: 5 vendors/)
+    expect((await db.one<{ n: number }>(`SELECT count(DISTINCT business_id)::int AS n FROM evidence WHERE source_key = 'pmsuryaghar'`))!.n).toBe(VENDORS.length)
+  })
+
+  it('only lets the analyst open addresses from the entries, and compares the phone itself', async () => {
+    await addLookup(db)
+    const site = { url: 'https://hillpeak.in', status: 'other_business', reason: 'Another address.' }
+    const finish = (over: Record<string, unknown>) => ({ calls: [{ name: 'finish', input: { addressAgreement: 'same', addressReason: 'Same street.', website: null, lookalikes: [{ id: 999, same: 'unclear', reason: 'x' }], summary: 'Known by more than one source.', openQuestions: [], ...over } }] })
+    const files: string[] = []
+    const base = townAi()
+    const create = base.client.create
+    const ai = { ...base, client: { create: async (p: Parameters<typeof create>[0]) => {
+      if (systemOf(p) !== ANALYST || !/hillpeak\.in/.test(userOf(p))) return create(p)
+      files.push(userOf(p))
+      const turn = p.messages.filter((m) => m.role === 'assistant').length
+      return fakeAi(() => [
+        { calls: [{ name: 'open_website', input: { url: 'https://hilpeak.in' } }] }, // one letter is missing
+        finish({}), // a known website was not opened
+        { calls: [{ name: 'open_website', input: { url: 'hillpeak.in' } }] },
+        finish({ website: site }), // the site shows the same phone
+        finish({ website: { ...site, status: 'belongs' } }),
+      ][turn] as ReturnType<Script>).client.create(p)
+    } } }
+    const id = await createRun(db, goal, 'Test')
+    await work({ db, ai, net: town() }, id)
+    const refused = (await log()).filter((s) => s.agent === 'analyst' && s.action === 'is stopped by the checks').map((s) => s.summary).join('\n')
+    expect(refused).toMatch(/"https:\/\/hilpeak\.in" is not in the file/)
+    expect(refused).toMatch(/Open hillpeak\.in first/)
+    expect(refused).toMatch(/same phone or email as the entries/)
+    const lead = await db.one<{ findings: { website: { status: string }; lookalikes: unknown[] } }>(`SELECT l.findings FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies'`)
+    expect(lead!.findings).toMatchObject({ website: { status: 'belongs' }, lookalikes: [] })
+    // The file says itself what can be compared
+    expect(files[0]).toMatch(/Addresses to compare: #\d+/)
+    expect(files[0]).toContain('No other record has nearly the same name')
+  })
+})
+
 describe('when things go wrong', () => {
   it('a source that is down does not stop the run', async () => {
     await addLookup(db)
@@ -75,6 +123,26 @@ describe('when things go wrong', () => {
     const id = await createRun(db, 'Collect phone numbers of electricians from Facebook', 'Test')
     await work({ db, ai: townAi({ plan: { ...PLAN, ok: false, reason: 'We do not collect private profiles. Ask for solar businesses in a district.' } }), net: town() }, id)
     expect(await run(id)).toMatchObject({ status: 'refused', error: expect.stringContaining('private profiles') })
+  })
+
+  it('a refusal of a normal goal gets a second look, a second refusal counts', async () => {
+    const no = { ...PLAN, ok: false, reason: 'We cannot message businesses.' }
+    const wavers = fakeAi((_, n) => ({ json: n === 1 ? no : PLAN }))
+    expect((await makePlan({ db, ai: wavers, runId: null }, goal)).districts).toEqual(['HANUMAKONDA'])
+    expect(userOf(wavers.asked[1]!)).toContain('We cannot message businesses.')
+    const firm = fakeAi(() => ({ json: no }))
+    await expect(makePlan({ db, ai: firm, runId: null }, goal)).rejects.toThrow('We cannot message businesses.')
+    expect(firm.asked).toHaveLength(2)
+  })
+
+  it('takes the districts the goal names and those that belong to them, not other neighbours', async () => {
+    const districtsFor = async (text: string, districts: string[]) => (await makePlan({ db, ai: fakeAi(() => ({ json: { ...PLAN, districts } })), runId: null }, text)).districts
+    expect(await districtsFor('20 solar installers near Warangal', ['Warangal', 'Hanumakonda', 'Nagarkurnool', 'Narayanpet'])).toEqual(['WARANGAL', 'HANUMAKONDA'])
+    expect((await log()).at(-1)!.summary).toContain('Left out Nagarkurnool, Narayanpet')
+    expect(await districtsFor('Solar firms in Nizamabad and Karimnagar', ['Nizamabad', 'Karimnagar'])).toEqual(['NIZAMABAD', 'KARIMNAGAR'])
+    // A town is not in the list, so the AI has to know where it lies
+    expect(await districtsFor('Solar firms around Bodhan', ['Nizamabad'])).toEqual(['NIZAMABAD'])
+    await expect(districtsFor('Solar firms in Nizamabad', ['Medak'])).rejects.toBeInstanceOf(GoalRefused)
   })
 
   it('does not accept a district that does not exist', async () => {

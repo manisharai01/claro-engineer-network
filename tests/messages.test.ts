@@ -18,6 +18,8 @@ describe('message checks', () => {
     ['guaranteed work', good + ' Guaranteed jobs.', 'income'],
     ['false link to the government', good + ' We are government approved.', 'government'],
     ['an amount that is not in the offer', good.replace('₹200', '₹500'), '₹500'],
+    ['what the kit costs us, as if it were money for them', good.replace('a joining kit', 'a joining kit worth ₹350'), '₹350 is not money'],
+    ['the sender only in Telugu letters', good.replace('Claro Energy', 'క్లారో ఎనర్జీ'), 'English letters'],
     ['a phone number', good + ' Call 90000 00001.', 'phone'],
     ['another website', good + ' www.example.org', 'links'],
     ['a forgotten placeholder', good + ' [Your Name]', 'placeholder'],

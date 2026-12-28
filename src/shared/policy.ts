@@ -35,6 +35,8 @@ export const POLICY = {
       what: 'Paid once for each engineer they bring who joins and passes the check',
       unitCost: 200,
       maxQty: 4,
+      /** Money the engineer gets. The other costs are what Claro pays, so a message must not name them. */
+      cash: true,
     },
     faster_payment: {
       label: 'Faster payment',

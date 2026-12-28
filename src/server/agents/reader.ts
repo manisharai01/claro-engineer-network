@@ -14,7 +14,7 @@ import { CELL_BREAK } from '../tools/pdf.ts'
 
 /** Turns raw page text into clean records. Everything the AI returns is checked against the page. */
 
-const VERSION = 'list-1'
+const VERSION = 'list-2'
 
 const ListAnswer = z.object({
   businesses: z.array(z.object({
@@ -56,10 +56,13 @@ export function quoteFor(name: string, text: string): string {
   return (line.length < 90 ? flat(lines.slice(at, at + 4).join(' / ')) : line).replace(/(?:cont(?:act)?\.?\s*person)[^|/]*/gi, '… ').slice(0, 420).trim()
 }
 
+/** Some lists let the name run into the address: "KK ENTERPRISESH.NO 4-5-6" */
+const NAME_ENDS = /(?:[HD]\.\s?NO\b|\s(?:[HD]|FLAT|PLOT|SHOP|DOOR|HOUSE)\.?\s?NO\b).*$/i
+
 function clean(rec: { name: string; address: string | null; phones: string[]; emails: string[] }): FoundBusiness {
   const address = rec.address ? flat(rec.address).replace(/^[,\s]+|[,\s]+$/g, '') || null : null
   return {
-    name: flat(rec.name).replace(/[,.\s]+$/, ''),
+    name: flat(rec.name).replace(NAME_ENDS, '').replace(/[,.:;\s-]+$/, ''),
     phones: [...new Set(rec.phones.flatMap((p) => p.split(/[\/,&]/)).map(cleanPhone).filter((p): p is string => !!p))],
     emails: [...new Set(rec.emails.flatMap((e) => e.replaceAll(CELL_BREAK, '').split(/[,;&]|\s+(?=\S+@)/)).map(cleanEmail).filter((e): e is string => !!e))],
     address, pin: pinOf(address), district: null, website: null, quote: '',

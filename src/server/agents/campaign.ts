@@ -4,7 +4,7 @@ import { checkOffer, describeOffer, maxMembersFor, rupees } from '../../core/lim
 import { lintClaims, lintMessage } from '../../core/lint.ts'
 import { applyRule, assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
 import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
-import type { CampaignText, LeadFacts, Messages, OfferLine, SegmentRule } from '../../shared/types.ts'
+import { listOf, type CampaignText, type LeadFacts, type Messages, type OfferLine, type SegmentRule } from '../../shared/types.ts'
 import { json, type Query } from '../db.ts'
 import { askJson, runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
@@ -150,10 +150,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
           back = await translateBack(ctx, c.regional, plan.language).catch((e) => { if ((e as Error).name === 'BudgetError') throw e; return null })
           if (back) problems.push(...textProblems(texts, lang, c.offer, back))
         }
-        if (problems.length) {
-          await logStep(ctx.db, runId, { agent: 'campaign', action: 'is stopped by the checks', status: 'warn', summary: `"${c.segmentName}" not saved: ${problems.join(' ')}` })
-          throw new Error(`Not saved. Fix this and save again: ${problems.join(' ')}`)
-        }
+        if (problems.length) throw new Error(`"${c.segmentName}" is not saved. Fix this and save again: ${problems.join(' ')}`)
         const id = await insertCampaign(ctx, runId, plan.language, { segment: { name: c.segmentName, rule: c.rule, reason: c.segmentReason }, angle: c.angle, whyItFits: c.whyItFits, offer: c.offer, places: c.places, texts, back })
         saved.push({ id, name: c.segmentName, rule: c.rule })
         const m = checkOffer(c.offer, c.places)
@@ -175,7 +172,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
   const ok = await runAgent(ctx, {
     agent: 'campaign', action: 'decides', tier: 'smart', effort: 'medium', maxTokens: 12_000, maxTurns: C.maxAgentTurns, doneTool: 'done',
     system: campaignPrompt(plan.language), tools,
-    user: `Area: ${plan.districts.join(' and ')}, ${plan.state}
+    user: `Area: ${listOf(plan.districts)}, ${plan.state}
 All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
 Each one:
 ${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}`,

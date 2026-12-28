@@ -6,7 +6,7 @@ import { sourceByKey } from '../src/server/sources.ts'
 import { runAgent, tool } from '../src/server/llm.ts'
 import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown, type NetOptions } from '../src/server/tools/fetch.ts'
 import { districtFor } from '../src/server/tools/place.ts'
-import { fakeAi, fakeWeb, newDb, userOf } from './helpers/fakes.ts'
+import { fakeAi, fakeWeb, lastResults, newDb, userOf } from './helpers/fakes.ts'
 
 const list = sourceByKey('tgredco_2023')!
 const LIST = `[page 1]
@@ -31,6 +31,15 @@ describe('reading a list', () => {
     expect(records[0]).toMatchObject({ name: 'Hillpeak Energies', phones: ['9000000001'], emails: ['info@hillpeak.in'], pin: '506001', district: 'HANUMAKONDA' })
     expect(records[0]!.quote).toContain('Lake Road')
     expect((await steps()).some((s) => s.status === 'warn' && s.summary.includes('1 not on the page and thrown away'))).toBe(true)
+  })
+
+  it('cuts off an address that the list glued to the name', async () => {
+    const page = LIST.replace('Hillpeak Energies | 1-2-3', 'Hillpeak EnergiesH.NO 1-2-3')
+    const ai = fakeAi(() => ({ json: { businesses: [{ ...good, name: 'Hillpeak EnergiesH.NO' }, { ...good, name: 'Lotus Bay Solar, Plot No 7', phones: [], emails: [] }] } }))
+    const net = fakeWeb({ [list.url]: page, ...pins })
+    const ctx = { db, ai, runId: null }
+    const records = await readList(ctx, list, await readPage(ctx, list.key, list.url, net), 'TELANGANA', net)
+    expect(records.map((r) => r.name)).toEqual(['Hillpeak Energies', 'Lotus Bay Solar'])
   })
 
   it('a page that gives orders is only data: fenced, no tools, and a warning in the log', async () => {
@@ -153,12 +162,44 @@ describe('when a site has a problem', () => {
   })
 })
 
-describe('an agent that only talks', () => {
-  it('is reminded once and then stopped, so it cannot burn money', async () => {
+describe('the agent loop', () => {
+  const Rule = z.object({ rule: z.object({ least: z.number() }) })
+  const loop = (ai: ReturnType<typeof fakeAi>, seen: unknown[] = []) => runAgent({ db, ai, runId: null }, {
+    agent: 'scout', action: 'decides', tier: 'fast', system: 's', user: 'u', maxTurns: 14, maxTokens: 100, doneTool: 'done',
+    tools: [tool({ name: 'done', description: 'd', input: Rule, run: async (x) => { if (x.rule.least > 9) throw new Error('9 at most.'); seen.push(x); return 'ok' } })],
+  })
+
+  it('reminds an agent that only talks once and then stops it, so it cannot burn money', async () => {
     const ai = fakeAi(() => ({ text: 'I will start soon.' }))
-    const done = await runAgent({ db, ai, runId: null }, { agent: 'scout', action: 'decides', tier: 'fast', system: 's', user: 'u', tools: [tool({ name: 'done', description: 'd', input: z.object({}), run: async () => 'ok' })], maxTurns: 14, maxTokens: 100, doneTool: 'done' })
-    expect(done).toBe(false)
+    expect(await loop(ai)).toBe(false)
     expect(ai.asked).toHaveLength(2)
+  })
+
+  it('goes on after an empty answer', async () => {
+    const ai = fakeAi((_, n) => (n === 1 ? { stop: 'end_turn' } : { calls: [{ name: 'done', input: { rule: { least: 5 } } }] }))
+    const create = ai.client.create
+    ai.client.create = async (p) => { const m = await create(p); if (ai.asked.length === 1) (m as { content: unknown }).content = null; return m }
+    expect(await loop(ai)).toBe(true)
+    // An empty message must not be sent back, the API refuses it
+    expect(ai.asked[1]!.messages.every((m) => m.content.length > 0)).toBe(true)
+  })
+
+  it('answers a call that was cut off, and does not run it', async () => {
+    const seen: unknown[] = []
+    const ai = fakeAi(() => ({ calls: [{ name: 'done', input: { rule: { least: 5 } } }] }))
+    const create = ai.client.create
+    ai.client.create = async (p) => { const m = await create(p); if (ai.asked.length === 1) m.stop_reason = 'max_tokens'; return m }
+    expect(await loop(ai, seen)).toBe(true)
+    expect(seen).toHaveLength(1)
+    expect(lastResults(ai.asked[1]!)[0]).toContain('cut off')
+  })
+
+  it('reads an object that was written as text, and logs why a call was refused', async () => {
+    const seen: unknown[] = []
+    const ai = fakeAi((_, n) => ({ calls: [{ name: 'done', input: { rule: n === 1 ? '{"least": 50}' : '{"least": 5}' } }] }))
+    expect(await loop(ai, seen)).toBe(true)
+    expect(seen).toEqual([{ rule: { least: 5 } }])
+    expect((await steps()).filter((s) => s.status === 'warn').map((s) => s.summary)).toEqual(['done: 9 at most.'])
   })
 })
 

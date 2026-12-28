@@ -2,6 +2,7 @@ import type { OfferItemKey } from './policy.ts'
 
 /** Sources write places in capitals. People read "Hanumakonda". */
 export const placeName = (s: string) => s.toLowerCase().replace(/(^|[\s(])\w/g, (c) => c.toUpperCase())
+export const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 
 export type SourceKind = 'portal' | 'state_list' | 'older_list' | 'business_register' | 'website' | 'deactivated'
 

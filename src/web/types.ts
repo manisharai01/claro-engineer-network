@@ -24,7 +24,7 @@ export interface Lead {
 }
 
 export interface Tester { id: number; label: string; link: string; sent_at: string | null; opened_at: string | null; joined_at: string | null; declined_at: string | null; decline_reason: string | null }
-export interface MemberInfo { id: number; name: string; phone: string; district: string; kind: string; years: number | null; reserved: number; code: string; points: number }
+export interface MemberInfo { id: number; name: string; phone: string; district: string; kind: string; years: number | null; reserved: number; code: string; points: number; trained: boolean }
 export interface Results { sent: number; opened: number; joined: number; saidNo: number; noReaction: number; reasons: Record<string, number> }
 export interface Insight { id: number; results: Results; suggestions: { change: string; what: string; because: string }[]; used_in: number | null; created_at: string }
 export interface Campaign {

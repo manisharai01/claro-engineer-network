@@ -64,6 +64,6 @@ describe('offer limits', () => {
   })
 
   it('knows which amounts a message may mention', () => {
-    expect(allowedAmounts([refer(2), kit]).sort((a, b) => a - b)).toEqual([200, 350, 400])
+    expect(allowedAmounts([refer(2), kit]).sort((a, b) => a - b)).toEqual([200, 400])
   })
 })

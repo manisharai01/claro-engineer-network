@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react'
+import type { Lang } from '../shared/join-text.ts'
 
 /** Small shared pieces: the router, buttons that wait, notices and number formats. */
 
@@ -32,6 +33,19 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload, setData }
 }
 
+/** The language of the public pages. A choice made by tapping stays for the next page and the next visit. */
+export function useLang(own: Exclude<Lang, 'en'> | undefined): [Lang, (l: Lang) => void] {
+  const [lang, setLang] = useState<Lang>('en')
+  useEffect(() => {
+    if (!own) return
+    let kept: string | null = null
+    try { kept = localStorage.getItem('lang') } catch { /* storage can be switched off */ }
+    setLang(kept === 'en' ? 'en' : own)
+  }, [own])
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
+  return [lang, (l) => { setLang(l); try { localStorage.setItem('lang', l) } catch { /* then it is only for this page */ } }]
+}
+
 export function Button({ run, children, kind = 'plain', confirm, disabled, small }: { run: () => Promise<unknown> | void; children: ReactNode; kind?: 'main' | 'plain' | 'danger'; confirm?: string; disabled?: boolean; small?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -61,5 +75,4 @@ export const rs = (n: number) => '₹' + n.toLocaleString('en-IN')
 export const usd = (n: number) => (n === 0 ? '$0' : n < 0.01 ? '<$0.01' : '$' + n.toFixed(2))
 export const day = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 export const clock = (d: string) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-export { placeName as place } from '../shared/types.ts'
-export const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+export { listOf as list, placeName as place } from '../shared/types.ts'

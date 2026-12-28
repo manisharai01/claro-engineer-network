@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { PLANNER } from '../../../prompts/planner.ts'
 import { LANGUAGE_BY_STATE } from '../../shared/policy.ts'
-import { DISTRICTS } from '../../shared/districts.ts'
-import { placeName } from '../../shared/types.ts'
+import { DISTRICTS, withNeighbours } from '../../shared/districts.ts'
+import { listOf, placeName } from '../../shared/types.ts'
 import { askJson, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
-import { cleanDistrict, sourcesFor } from '../sources.ts'
+import { cleanDistrict, districtsInText, sourcesFor } from '../sources.ts'
 
 const PlanAnswer = z.object({
   ok: z.boolean(),
@@ -31,6 +31,9 @@ export interface Plan {
 }
 export class GoalRefused extends Error {}
 
+/** Names solar work and a place we cover. */
+const soundsLikeOurs = (goal: string) => /solar/i.test(goal) && Object.keys(DISTRICTS).some((state) => districtsInText(goal, state).length)
+
 /** Goal in, plan out. The AI proposes, this checks every name against the official lists. */
 export async function makePlan(ctx: Ctx, goal: string): Promise<Plan> {
   let hint = ''
@@ -40,21 +43,32 @@ export async function makePlan(ctx: Ctx, goal: string): Promise<Plan> {
       system: PLANNER, user: `The goal, as typed by the operations team:\n"""${goal}"""${hint}`,
       summary: (x) => {
         const p = x as z.infer<typeof PlanAnswer>
-        return p.ok ? `${p.count} businesses in ${p.districts.map(placeName).join(' and ')}, ${placeName(p.state ?? '')}. ${p.reliableMeans}` : `Not a goal for this system: ${p.reason}`
+        return p.ok ? `${p.count} businesses in ${listOf(p.districts.map(placeName))}, ${placeName(p.state ?? '')}. ${p.reliableMeans}` : `Not a goal for this system: ${p.reason}`
       },
     })
-    if (!a.ok) throw new GoalRefused(a.reason || 'This goal is not something the system can do.')
+    if (!a.ok) {
+      // A "no" ends the goal, so one that looks wrong gets a second look
+      if (attempt === 2 || !soundsLikeOurs(goal)) throw new GoalRefused(a.reason || 'This goal is not something the system can do.')
+      await logStep(ctx.db, ctx.runId, { agent: 'planner', action: 'checks the plan', status: 'warn', summary: 'The goal names solar work and a district we cover, but the AI said no. Asking it to look again.' })
+      hint = `\n\nYou set ok to false because: "${a.reason}" The goal names solar work and a place in our states. Check the three cases again. If none of them clearly applies, make the plan.`
+      continue
+    }
 
     const state = (a.state ?? '').toUpperCase().trim()
     const official = DISTRICTS[state]
-    const districts = [...new Set(a.districts.map((d) => cleanDistrict(d) ?? ''))]
+    const proposed = [...new Set(a.districts.map((d) => cleanDistrict(d) ?? ''))]
+    // A district the goal names is a fact, a neighbour the AI adds is only its idea of the map
+    const named = official ? districtsInText(goal, state) : []
+    const districts = named.length ? proposed.filter((d) => withNeighbours(named).includes(d)) : proposed
     const problems = [
       !official && `"${a.state}" is not one of the states.`,
-      official && !districts.length && 'No district was named.',
+      official && !districts.length && (named.length ? `The goal names ${named.join(', ')}, the plan does not cover it.` : 'No district was named.'),
       ...(official ? districts.filter((d) => !official.includes(d)).map((d) => `"${d}" is not a district of ${state}.`) : []),
     ].filter((p): p is string => !!p)
 
     if (!problems.length) {
+      const leftOut = proposed.filter((d) => !districts.includes(d))
+      if (leftOut.length) await logStep(ctx.db, ctx.runId, { agent: 'planner', action: 'checks the plan', summary: `Left out ${leftOut.map(placeName).join(', ')}: the goal does not name ${leftOut.length > 1 ? 'them' : 'it'}. A new goal can cover ${leftOut.length > 1 ? 'them' : 'it'}.` })
       // The AI may forget a source or name one that does not cover the state. The list decides.
       const covering = sourcesFor(state)
       const named = a.sources.filter((s, i) => covering.some((c) => c.key === s.key) && a.sources.findIndex((x) => x.key === s.key) === i)

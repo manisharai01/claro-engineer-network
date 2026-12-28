@@ -134,16 +134,21 @@ export function cleanDistrict(name: string | null | undefined): string | null {
   return n
 }
 
+const spellingsIn = (state: string) => [
+  ...(DISTRICTS[state] ?? []).map((d) => [plain(d), d] as const),
+  ...Object.entries(DISTRICT_ALIASES).filter(([, d]) => DISTRICTS[state]?.includes(d)),
+]
+
+/** Every district of this state that a piece of text names. */
+export const districtsInText = (text: string, state: string): string[] =>
+  [...new Set(spellingsIn(state).filter(([word]) => ` ${plain(text)} `.includes(` ${word} `)).map(([, d]) => d))]
+
 /** The last district of this state that a piece of text names. */
 export function districtInText(text: string | null, state: string): string | null {
   if (!text) return null
   const t = ` ${plain(text)} `
-  const spellings = [
-    ...(DISTRICTS[state] ?? []).map((d) => [plain(d), d] as const),
-    ...Object.entries(DISTRICT_ALIASES).filter(([, d]) => DISTRICTS[state]?.includes(d)),
-  ]
   let best: { d: string; at: number; len: number } | null = null
-  for (const [word, d] of spellings) {
+  for (const [word, d] of spellingsIn(state)) {
     const at = t.lastIndexOf(` ${word} `)
     if (at >= 0 && (!best || at > best.at || (at === best.at && word.length > best.len))) best = { d, at, len: word.length }
   }

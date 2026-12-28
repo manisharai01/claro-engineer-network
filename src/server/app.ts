@@ -182,7 +182,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
       const [log, testers, joined, insights, results] = await Promise.all([
         db.rows('SELECT who, action, detail, at FROM campaign_log WHERE campaign_id = $1 ORDER BY id', [k.id]),
         db.rows<{ id: number; label: string; token: string }>('SELECT id, label, token, sent_at, opened_at, joined_at, declined_at, decline_reason FROM testers WHERE campaign_id = $1 ORDER BY id', [k.id]),
-        db.rows<{ name: string; phone: string; id: number }>(`SELECT m.id, m.name, m.phone, m.district, m.kind, m.years, m.reserved, m.created_at, m.code, COALESCE((SELECT sum(points) FROM points p WHERE p.member_id = m.id), 0)::int AS points FROM members m WHERE m.campaign_id = $1 ORDER BY m.id`, [k.id]),
+        db.rows<{ name: string; phone: string; id: number }>(`SELECT m.id, m.name, m.phone, m.district, m.kind, m.years, m.reserved, m.created_at, m.code, COALESCE((SELECT sum(points) FROM points p WHERE p.member_id = m.id), 0)::int AS points, EXISTS (SELECT 1 FROM points p WHERE p.member_id = m.id AND p.reason = 'training') AS trained FROM members m WHERE m.campaign_id = $1 ORDER BY m.id`, [k.id]),
         db.rows<{ id: number; results: Results; suggestions: Suggestion[]; used_in: number | null; created_at: Date }>('SELECT id, results, suggestions, used_in, created_at FROM insights WHERE campaign_id = $1 ORDER BY id DESC', [k.id]),
         resultsOf(ctx(id), k.id),
       ])

@@ -28,3 +28,15 @@ export const DISTRICTS: Record<string, string[]> = {
     'SANGLI', 'SATARA', 'SINDHUDURG', 'SOLAPUR', 'THANE', 'WARDHA', 'WASHIM', 'YAVATMAL',
   ],
 }
+
+/**
+ * Districts that share one city or were one district until lately. Firms work in both and addresses
+ * still mix them, so "near X" means X and these. Any other district has to be named in the goal.
+ */
+export const TOGETHER: string[][] = [
+  ['WARANGAL', 'HANUMAKONDA'], ['HYDERABAD', 'RANGA REDDI', 'MEDCHAL MALKAJGIRI'],
+  ['KRISHNA', 'NTR'], ['VISAKHAPATNAM', 'ANAKAPALLI'], ['CHITOOR', 'TIRUPATI'],
+  ['SATNA', 'MAIHAR'], ['REWA', 'MAUGANJ'], ['CHHINDWARA', 'PANDHURNA'],
+  ['MUMBAI', 'MUMBAI SUBURBAN'],
+]
+export const withNeighbours = (districts: string[]) => [...new Set(districts.flatMap((d) => TOGETHER.find((g) => g.includes(d)) ?? [d]))]

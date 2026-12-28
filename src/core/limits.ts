@@ -65,12 +65,12 @@ export function checkOffer(lines: OfferLine[], members: number, committed = 0): 
   return { ok: errors.length === 0, costPerEngineer, maxSpend, errors }
 }
 
-/** Every rupee amount a message may mention for this offer. */
+/** Every rupee amount a message may mention for this offer: only money the engineer really gets. */
 export function allowedAmounts(lines: OfferLine[]): number[] {
   const amounts = new Set<number>()
   for (const l of lines) {
     const item = POLICY.offerItems[l.item]
-    if (!item) continue
+    if (!item || !('cash' in item)) continue
     amounts.add(item.unitCost)
     amounts.add(item.unitCost * l.qty)
   }

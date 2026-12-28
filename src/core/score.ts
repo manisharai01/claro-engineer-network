@@ -1,5 +1,5 @@
 import { POLICY } from '../shared/policy.ts'
-import { placeName, type AnalystFindings, type Evidence, type Flag, type ScorePart, type ScoreResult, type Verdict } from '../shared/types.ts'
+import { listOf, placeName, type AnalystFindings, type Evidence, type Flag, type ScorePart, type ScoreResult, type Verdict } from '../shared/types.ts'
 
 /**
  * The trust score. Plain arithmetic over saved evidence, so the same evidence always gives the
@@ -77,7 +77,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
       label: 'Finished work nearby',
       points: band ? band[1] : 0,
       max: S.workNearby.max,
-      why: installs ? `${installs} installations in ${askedDistricts.map(placeName).join(' and ')}` : 'No installation count found here',
+      why: installs ? `${installs} installations in ${listOf(askedDistricts.map(placeName))}` : 'No installation count found here',
       evidenceIds: ids(usable.filter((e) => e.kind === 'portal')),
     })
   }

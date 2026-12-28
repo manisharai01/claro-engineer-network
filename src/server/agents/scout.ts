@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { SCOUT } from '../../../prompts/scout.ts'
 import { POLICY } from '../../shared/policy.ts'
-import { placeName } from '../../shared/types.ts'
+import { listOf, placeName } from '../../shared/types.ts'
 import { runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { sourceByKey, type Source } from '../sources.ts'
@@ -17,7 +17,12 @@ export const lookupLabel = (state: string, district: string) => `${state}|${dist
 /** Finds businesses. The model decides the order and what is worth opening, code reads and saves. */
 export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise<{ inArea: number; note: string }> {
   const codes = new Map<string, RegisterCode & { district: string }>()
+  // Lists cover the whole state. The portal and the register are looked up district by district.
+  const jobName = (s: Source, d: string) => (s.type === 'pdf' || s.type === 'deactivated' ? s.key : `${s.key} for ${d}`)
+  const jobs = plan.sources.flatMap((p) => plan.districts.map((d) => ({ source: sourceByKey(p.key)!, district: d })))
+    .map((j) => ({ ...j, name: jobName(j.source, j.district) })).filter((j, i, all) => all.findIndex((x) => x.name === j.name) === i)
   const used = new Set<string>()
+  const skipped = () => jobs.filter((j) => !used.has(j.name))
   let note = ''
   let saidDone = false
 
@@ -47,7 +52,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         if (s.type !== 'pdf') throw new Error('This source is a search page. Use search_register.')
         const page = await readPage(ctx, s.key, s.url, net)
         const records = await readList(ctx, s, page, plan.state, net)
-        used.add(s.key)
+        used.add(jobName(s, ''))
         const r = await saveRecords(ctx, { sourceKey: s.key, sourceName: s.name, kind: s.kind, url: page.url, method: page.method, snapshotId: page.snapshotId, state: plan.state, records })
         const here = records.filter((x) => x.district && plan.districts.includes(x.district)).length
         await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: page.url, summary: `${s.name}: ${r.added} new, ${r.merged} already known, ${here} based in the area` })
@@ -61,7 +66,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
       run: async (i) => {
         const s = planned(i.source, 'hand')
         const d = district(i.district)
-        used.add(s.key)
+        used.add(jobName(s, d))
         const label = s.type === 'deactivated' ? `${plan.state}|%` : lookupLabel(plan.state, d)
         const snap = await ctx.db.one<{ id: number; content: string; fetched_at: Date; added_by: string }>(
           'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC, id DESC LIMIT 1', [s.key, label])
@@ -85,11 +90,11 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
       description: 'Searches the Udyam business register in one district for kinds of work that contain a word. Returns the kinds of work with the number of businesses.',
       input: z.object({ district: z.string(), word: z.string() }),
       run: async (i) => {
-        planned('udyam', 'auto')
+        const s = planned('udyam', 'auto')
         const d = district(i.district)
         const t0 = Date.now()
         const found = await searchRegister(plan.state, d, i.word, net)
-        used.add('udyam')
+        used.add(jobName(s, d))
         for (const c of found) codes.set(`${d}:${c.code}`, { ...c, district: d })
         await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${placeName(d)}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing found'}` })
         return { kinds_of_work: found.map((c) => ({ code: c.code, what: c.what, businesses: c.count })) }
@@ -121,11 +126,10 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
       description: 'Ends the search. Say in 2 or 3 short sentences what was found and what is missing.',
       input: z.object({ note: z.string() }),
       run: async (i) => {
-        const open = plan.sources.filter((s) => !used.has(s.key))
         const total = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
-        if (open.length && total < POLICY.scout.targetBusinesses && !saidDone) {
+        if (skipped().length && !saidDone) {
           saidDone = true
-          throw new Error(`Not yet: ${open.map((s) => s.key).join(', ')} ${open.length > 1 ? 'were' : 'was'} not tried and only ${total} businesses are found. Try them, or call done again if that makes no sense.`)
+          throw new Error(`Not yet: ${listOf(skipped().map((j) => j.name))} ${skipped().length > 1 ? 'were' : 'was'} not tried. A second source is what makes a business checkable. Try, or call done again if that makes no sense.`)
         }
         note = i.note
         await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'finishes', summary: `${total} businesses found in the area. ${i.note}` })
@@ -137,7 +141,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
   const finished = await runAgent(ctx, {
     agent: 'scout', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 6000, maxTurns: POLICY.scout.maxAgentTurns, doneTool: 'done',
     system: SCOUT, tools,
-    user: `Goal area: ${plan.districts.join(' and ')}, ${plan.state}
+    user: `Goal area: ${listOf(plan.districts)}, ${plan.state}
 Target: at least ${POLICY.scout.targetBusinesses} businesses in the area
 Words for the register: ${plan.searchWords.join(', ')}
 Sources in the plan:
@@ -145,11 +149,10 @@ ${plan.sources.map((s) => `- ${s.key} (${s.access === 'auto' ? (sourceByKey(s.ke
   })
 
   // The model is allowed to be sloppy, the program is not: planned sources that were skipped are read now
-  for (const s of plan.sources.filter((p) => !used.has(p.key))) {
-    const src = sourceByKey(s.key)!
+  for (const { source: s, district: d } of skipped()) {
     try {
-      if (src.type === 'pdf') await tools[0]!.run({ source: s.key } as never)
-      else if (src.access === 'hand') for (const d of plan.districts) await tools[1]!.run({ source: s.key, district: d } as never)
+      if (s.type === 'pdf') await tools[0]!.run({ source: s.key } as never)
+      else if (s.access === 'hand') await tools[1]!.run({ source: s.key, district: d } as never)
     } catch { /* already in the log */ }
   }
   const inArea = (await businessesInArea(ctx.db, plan.state, plan.districts)).length

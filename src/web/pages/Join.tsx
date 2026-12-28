@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
 import type { OfferItemKey } from '../../shared/policy.ts'
 import { api, post } from '../api.ts'
-import { go, Loading, place, useLoad } from '../ui.tsx'
+import { go, Loading, place, useLang, useLoad } from '../ui.tsx'
 
 interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: number; unitCost: number }[]; districts: string[]; district: string; lang: Exclude<Lang, 'en'>; memberCode: string | null; declined: boolean }
 
@@ -10,13 +10,11 @@ interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: 
 export default function Join({ token }: { token: string }) {
   const preview = new URLSearchParams(location.search).has('preview')
   const { data: v, error } = useLoad<View>(() => api(`/join/${token}`), [token])
-  const [lang, setLang] = useState<Lang>('en')
+  const [lang, setLang] = useLang(v?.lang)
   const [step, setStep] = useState<'form' | 'why' | 'bye'>('form')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [skills, setSkills] = useState<string[]>([])
-  useEffect(() => { if (v?.lang) setLang(v.lang) }, [v?.lang])
-  useEffect(() => { document.documentElement.lang = lang }, [lang])
   useEffect(() => { if (!preview) post(`/join/${token}/open`).catch(() => {}) }, [token, preview])
   if (!v) return <main className="mobile"><Loading error={error} /></main>
   const t = TEXT[lang]

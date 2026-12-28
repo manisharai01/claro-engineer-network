@@ -143,7 +143,7 @@ function Results({ c, reload, versions }: { c: Campaign; reload: () => Promise<v
       {!!c.members.length && <>
         <h3>Joined</h3>
         <ul className="plain">{c.members.map((m) => <li key={m.id} className="tester"><div className="grow"><strong>{m.name}</strong><small className="muted">{m.kind} · {m.phone} · {rs(m.reserved)} set aside · {m.points} points</small></div>
-          <div className="tester-actions"><Button small run={async () => { await post(`/members/${m.id}/training`); await reload() }}>Training done, +{POLICY.points.trainingDone}</Button><a className="btn small" href={`/board/${m.code}`} target="_blank" rel="noreferrer">Leaderboard</a></div></li>)}</ul>
+          <div className="tester-actions">{m.trained ? <span className="small muted">Training done</span> : <Button small run={async () => { await post(`/members/${m.id}/training`); await reload() }}>Training done, +{POLICY.points.trainingDone}</Button>}<a className="btn small" href={`/board/${m.code}`} target="_blank" rel="noreferrer">Leaderboard</a></div></li>)}</ul>
       </>}
       {r.sent > 0 && <>
         <h3>What happened</h3>
