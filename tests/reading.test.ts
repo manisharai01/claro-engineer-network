@@ -5,6 +5,7 @@ import type { Db } from '../src/server/db.ts'
 import { sourceByKey } from '../src/server/sources.ts'
 import { runAgent, tool } from '../src/server/llm.ts'
 import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown } from '../src/server/tools/fetch.ts'
+import { districtFor } from '../src/server/tools/place.ts'
 import { fakeAi, fakeWeb, newDb, userOf } from './helpers/fakes.ts'
 
 const list = sourceByKey('tgredco_2023')!
@@ -93,6 +94,31 @@ describe('when a site has a problem', () => {
     const p = await readPage({ db, ai, runId: null }, 'x', 'https://list.example.in/a', net)
     expect(p).toMatchObject({ method: 'archive' })
     expect(p.url).toContain('web.archive.org')
+  })
+  const silent = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }) }
+  it('uses the file a person added when a site is closed to our server, without waiting twice', async () => {
+    const url = 'https://closed.example.in/list.pdf'
+    await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label, fetched_at) VALUES ('x', $1, 'The words of the saved file.', 'h', 'hand', 'TELANGANA|', '2026-12-20')`, [url])
+    const net = fakeWeb({ 'https://closed.example.in/': silent })
+    expect(await readPage({ db, ai, runId: null }, 'x', url, net)).toMatchObject({ method: 'hand', text: 'The words of the saved file.' })
+    expect(net.opened).toEqual(['https://closed.example.in/robots.txt'])
+    expect((await steps()).at(-1)!.summary).toBe('closed.example.in could not be opened (no answer in time). Using the file a person added, saved on 2026-12-20.')
+  })
+  it('gives a silent site one more try when there is no copy', async () => {
+    const net = fakeWeb({ 'https://closed.example.in/': silent })
+    await expect(readPage({ db, ai, runId: null }, 'x', 'https://closed.example.in/a', net)).rejects.toBeInstanceOf(SourceDown)
+    expect(net.opened.filter((u) => u.includes('closed.example.in/'))).toHaveLength(2)
+  })
+  it('does not open a page while robots.txt cannot be read', async () => {
+    const net = fakeWeb({ 'https://list.example.in/robots.txt': 503, 'https://list.example.in/a': 'A long enough page. '.repeat(10) })
+    await expect(readPage({ db, ai, runId: null }, 'x', 'https://list.example.in/a', net)).rejects.toBeInstanceOf(SourceDown)
+    expect(net.opened).not.toContain('https://list.example.in/a')
+  })
+  it('stops asking the pin code service after it failed three times', async () => {
+    const net = fakeWeb({ 'https://api.postalpincode.in/': silent })
+    for (const pin of ['506001', '506002', '506003', '506004', '506005']) expect(await districtFor({ db, ai, runId: null }, 'Lake Road', pin, 'TELANGANA', net)).toBeNull()
+    expect(net.opened).toHaveLength(3)
+    expect((await steps()).map((s) => s.summary)).toEqual(['The pin code service does not work now (no answer in time). Addresses that do not name their district stay without one.'])
   })
   it('gives a clear error when nothing works', async () => {
     await expect(readPage({ db, ai, runId: null }, 'x', 'https://gone.example.in/a', fakeWeb({}))).rejects.toBeInstanceOf(SourceDown)

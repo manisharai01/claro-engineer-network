@@ -173,7 +173,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
   ]
 
   const ok = await runAgent(ctx, {
-    agent: 'campaign', action: 'decides', tier: 'smart', effort: 'medium', maxTokens: 8000, maxTurns: C.maxAgentTurns, doneTool: 'done',
+    agent: 'campaign', action: 'decides', tier: 'smart', effort: 'medium', maxTokens: 12_000, maxTurns: C.maxAgentTurns, doneTool: 'done',
     system: campaignPrompt(plan.language), tools,
     user: `Area: ${plan.districts.join(' and ')}, ${plan.state}
 All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}

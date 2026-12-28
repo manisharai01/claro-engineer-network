@@ -3,29 +3,49 @@ import { api, post } from '../api.ts'
 import type { LookupPage } from '../types.ts'
 import { Button, day, Loading, Notice, Out, place, useLoad } from '../ui.tsx'
 
+const read = (f: File, how: 'text' | 'base64') => new Promise<string>((ok, no) => {
+  const r = new FileReader()
+  r.onload = () => ok(how === 'text' ? String(r.result) : (String(r.result).split(',')[1] ?? ''))
+  r.onerror = () => no(new Error('This file could not be read.'))
+  if (how === 'text') r.readAsText(f)
+  else r.readAsDataURL(f)
+})
+
 export default function Lookups() {
   const { data, error, reload } = useLoad<LookupPage>(() => api('/lookups'), [])
+  const today = new Date().toLocaleDateString('en-CA')
   const [source, setSource] = useState('pmsuryaghar')
   const [state, setState] = useState('TELANGANA')
   const [district, setDistrict] = useState('')
   const [text, setText] = useState('')
+  const [file, setFile] = useState('')
+  const [when, setWhen] = useState(today)
   const [said, setSaid] = useState('')
+  const [picks, setPicks] = useState(0) // a new number empties the file field
   if (!data) return <Loading error={error} />
   const s = data.sources.find((x) => x.key === source)!
+  const inState = s.states === 'all' ? state : s.states[0]!
+  const empty = () => { setText(''); setFile(''); setPicks(picks + 1) }
   return (
     <>
       <h1>Lookups by hand</h1>
       <p>Some public sites do not let programs in, for example with a CAPTCHA. The system does not go around that. A person opens the page, copies it and pastes it here, and the evidence is marked “looked up by hand”.</p>
       <section className="card">
-        <label>Source<select value={source} onChange={(e) => { setSource(e.target.value); setSaid('') }}>{data.sources.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></label>
+        <label>Source<select value={source} onChange={(e) => { setSource(e.target.value); setSaid(''); empty() }}>{data.sources.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></label>
+        {s.file && <p>The program reads this list by itself. Add the file only when the site does not answer our server, for example because it is closed to other countries.</p>}
         <ol className="small">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>
         <p><Out href={s.url}>Open {s.name}</Out></p>
         <div className="decide">
-          <label>State<select value={state} onChange={(e) => { setState(e.target.value); setDistrict('') }}>{data.states.map((x) => <option key={x} value={x}>{place(x)}</option>)}</select></label>
-          {s.perDistrict && <label>District<select value={district} onChange={(e) => setDistrict(e.target.value)}><option value="">Please choose</option>{data.districts[state]!.map((d) => <option key={d} value={d}>{place(d)}</option>)}</select></label>}
+          {s.states === 'all' && <label>State<select value={state} onChange={(e) => { setState(e.target.value); setDistrict('') }}>{data.states.map((x) => <option key={x} value={x}>{place(x)}</option>)}</select></label>}
+          {s.perDistrict && <label>District<select value={district} onChange={(e) => setDistrict(e.target.value)}><option value="">Please choose</option>{data.districts[inState]!.map((d) => <option key={d} value={d}>{place(d)}</option>)}</select></label>}
+          <label>Day you opened it<input type="date" value={when} max={today} onChange={(e) => setWhen(e.target.value)} /></label>
         </div>
-        <label>Text of the page<textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} /></label>
-        <Button kind="main" disabled={text.length < 20 || (s.perDistrict && !district)} run={async () => { const r = await post<{ read: number }>('/lookups', { source, state, district, text }); setSaid(`${r.read} vendors read and saved.`); setText(''); await reload() }}>Read and save</Button>
+        {!s.file && <label>Text of the page<textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} /></label>}
+        <label>{s.file ? 'PDF file' : 'Or a saved text file'}<input key={picks} type="file" accept={s.file ? '.pdf,application/pdf' : '.txt,text/plain'} onChange={async (e) => { const f = e.target.files?.[0]; if (f) (s.file ? setFile : setText)(await read(f, s.file ? 'base64' : 'text')) }} /></label>
+        <Button kind="main" disabled={(s.file ? !file : text.length < 20) || !when || (s.perDistrict && !district)} run={async () => {
+          const r = await post<{ read: number; unit: string }>('/lookups', { source, state: inState, district: s.perDistrict ? district : '', day: when, ...(s.file ? { file } : { text }) })
+          setSaid(`${r.read} ${r.unit} read and saved.`); empty(); await reload()
+        }}>Read and save</Button>
         {said && <Notice tone="good">{said}</Notice>}
       </section>
       <h2>Saved</h2>

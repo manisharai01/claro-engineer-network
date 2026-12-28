@@ -3,6 +3,7 @@ import { openLocalDb } from '../../src/server/db-local.ts'
 import type { Db } from '../../src/server/db.ts'
 import type { AiConfig } from '../../src/server/llm.ts'
 import { forgetRobots, type Fetcher, type NetOptions } from '../../src/server/tools/fetch.ts'
+import { forgetPinTrouble } from '../../src/server/tools/place.ts'
 
 /** A stand-in for the AI. Each test says what it answers. All names in the tests are invented. */
 export type Reply = { json: unknown } | { text: string } | { calls: { name: string; input: unknown }[] } | { stop: string }
@@ -11,7 +12,7 @@ export type Script = (p: Anthropic.MessageCreateParamsNonStreaming, nth: number)
 export function fakeAi(script: Script, tokens = { in: 1000, out: 200 }): AiConfig & { asked: Anthropic.MessageCreateParamsNonStreaming[] } {
   const asked: Anthropic.MessageCreateParamsNonStreaming[] = []
   return {
-    asked, local: false, parallel: 2, models: { smart: 'claude-opus-5-6', fast: 'claude-haiku-5-5' },
+    asked, local: false, parallel: 2, monthLimit: null, models: { smart: 'claude-opus-5-6', fast: 'claude-haiku-5-5' },
     client: {
       async create(p) {
         asked.push(structuredClone(p))
@@ -40,6 +41,7 @@ export const lastResults = (p: Anthropic.MessageCreateParamsNonStreaming): strin
 /** A stand-in for the web: address starts with key, value is the page or a status code. */
 export function fakeWeb(pages: Record<string, string | number | (() => string | number)>): NetOptions & { opened: string[] } {
   forgetRobots()
+  forgetPinTrouble()
   const opened: string[] = []
   const fetcher: Fetcher = async (url) => {
     opened.push(url)
@@ -50,6 +52,21 @@ export function fakeWeb(pages: Record<string, string | number | (() => string | 
     return new Response(hit, { status: 200 })
   }
   return { fetcher, pauseMs: 0, opened }
+}
+
+/** A real, very small PDF with these lines of text. */
+export function tinyPdf(lines: string[]): Uint8Array {
+  const words = `BT /F1 10 Tf 40 760 Td 14 TL ${lines.map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj T*`).join(' ')} ET`
+  const parts = [
+    '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${words.length} >>\nstream\n${words}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let out = '%PDF-1.4\n'
+  const at = parts.map((p, i) => { const from = out.length; out += `${i + 1} 0 obj\n${p}\nendobj\n`; return from })
+  const table = out.length
+  out += `xref\n0 6\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, '0')} 00000 n \n`).join('')}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${table}\n%%EOF`
+  return new TextEncoder().encode(out)
 }
 
 /** One database per test file, emptied before each test. Starting a new one takes over a second. */

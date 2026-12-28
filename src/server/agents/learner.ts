@@ -59,7 +59,7 @@ export async function learn(ctx: Ctx, campaignId: number): Promise<{ id: number;
   let hint = ''
   for (let attempt = 1; attempt <= 2; attempt++) {
     const a = await askJson(ctx, {
-      agent: 'learner', action: 'looks at the results', tier: 'smart', effort: 'low', maxTokens: 3000, schema: Answer, system: LEARNER, user: describe(c, results) + hint,
+      agent: 'learner', action: 'looks at the results', tier: 'smart', effort: 'low', maxTokens: 6000, schema: Answer, system: LEARNER, user: describe(c, results) + hint,
       summary: (x) => (x as z.infer<typeof Answer>).suggestions.map((s) => `${s.change}: ${s.what}`).join(' | '),
     })
     const wrong = a.suggestions.flatMap((s) => (s.because.match(/\d+/g) ?? []).filter((n) => !allowed.has(n)))
@@ -90,7 +90,7 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
   let hint = ''
   for (let attempt = 1; attempt <= 3; attempt++) {
     const n = await askJson(ctx, {
-      agent: 'campaign', action: 'writes the next version', tier: 'smart', effort: 'medium', maxTokens: 8000, schema: Next, system: systemPrompt,
+      agent: 'campaign', action: 'writes the next version', tier: 'smart', effort: 'medium', maxTokens: 12_000, schema: Next, system: systemPrompt,
       user: `${describe(c, results)}\nRegional first message: ${c.texts.regional.first}\nRegional follow-up: ${c.texts.regional.followup}\nPlaces: ${c.places}\n\nWrite the next version of this one campaign for the same segment. The manager picked these changes:\n${picked.map((p) => `- ${p.change}: ${p.what}`).join('\n')}\nKeep everything else as it is. There are no tools here, answer in the given form.${hint}`,
       summary: (x) => `New draft for "${c.name}": ${(x as z.infer<typeof Next>).angle}`,
     })

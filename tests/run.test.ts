@@ -61,7 +61,7 @@ describe('when things go wrong', () => {
     const id = await createRun(db, goal, 'Test', ['tgnpdcl_2020'])
     await work({ db, ai: townAi(), net: town() }, id)
     expect((await run(id)).status).toBe('ready')
-    expect((await log()).some((s) => s.status === 'error' && s.summary.includes('could not be read'))).toBe(true)
+    expect((await log()).some((s) => s.status === 'error' && s.summary.includes('could not be opened'))).toBe(true)
   })
 
   it('a missing hand lookup is noted for a person and the run goes on', async () => {

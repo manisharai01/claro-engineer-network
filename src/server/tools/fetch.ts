@@ -18,7 +18,8 @@ export const USER_AGENT = 'Mozilla/5.0 (compatible; EngineerNetworkDemo/0.1; hir
 export interface Page {
   text: string
   url: string
-  method: 'auto' | 'archive'
+  /** 'hand': the site did not answer, and a person had added the file. */
+  method: 'auto' | 'archive' | 'hand'
   snapshotId: number
   hash: string
   fetchedAt: Date
@@ -82,14 +83,19 @@ export async function politeFetch(url: string, init: RequestInit = {}, net: NetO
 const robots = new Map<string, Promise<string[]>>()
 export const forgetRobots = () => robots.clear()
 
-/** The paths a site asks every robot to stay away from. No robots.txt means no such wish. */
+/**
+ * The paths a site asks every robot to stay away from. No robots.txt means no such wish. A site that
+ * does not even answer this question counts as down, as the robots.txt standard (RFC 9309) asks.
+ */
 function disallowed(origin: string, net: NetOptions): Promise<string[]> {
   let p = robots.get(origin)
   if (!p) {
-    p = politeFetch(origin + '/robots.txt', {}, net)
-      .then(async (r) => (r.ok ? parseRobots(await r.text()) : []))
-      .catch(() => [])
+    p = politeFetch(origin + '/robots.txt', {}, net).then(async (r) => {
+      if (r.status >= 500) throw new SourceDown(`the site answered ${r.status}`)
+      return r.ok ? parseRobots(await r.text()) : []
+    })
     robots.set(origin, p)
+    p.catch(() => robots.delete(origin))
   }
   return p
 }
@@ -118,7 +124,7 @@ const blockedBy = (path: string, rules: string[]) =>
   rules.find((r) => new RegExp('^' + r.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replace(/\$$/, '$')).test(path))
 
 export async function assertRobots(url: string, net: NetOptions = {}) {
-  const u = new URL(url)
+  const u = await assertPublic(url, false)
   const rule = blockedBy(u.pathname + u.search, await disallowed(u.origin, net))
   if (rule) throw new NotAllowed(`${u.hostname} asks robots not to read this page (${rule}).`)
 }
@@ -131,9 +137,8 @@ async function bodyOf(res: Response): Promise<Uint8Array> {
   return bytes
 }
 
-/** Turns a response into text we can keep. Throws when there is nothing to read in it. */
-async function toText(res: Response): Promise<string> {
-  const bytes = await bodyOf(res)
+/** The words in a downloaded page or PDF. Throws when there is nothing to read in it. */
+export async function textOf(bytes: Uint8Array): Promise<string> {
   const isPdf = new TextDecoder('latin1').decode(bytes.slice(0, 5)) === '%PDF-'
   const text = isPdf ? (await pdfToPages(bytes)).map((p, i) => `[page ${i + 1}]\n${p}`).join('\n') : new TextDecoder().decode(bytes)
   if (text.replace(/\[page \d+\]|\s/g, '').length < 80) throw new SourceDown(isPdf ? 'The PDF has no readable text, it is probably a scan' : 'The page is empty')
@@ -143,16 +148,18 @@ async function toText(res: Response): Promise<string> {
 /** Reads a page or PDF and keeps a copy. The heart of "recovers when a site is down". */
 export async function readPage(ctx: Ctx, sourceKey: string, url: string, net: NetOptions = {}): Promise<Page> {
   const t0 = Date.now()
+  const old = await ctx.db.one<{ id: number; content: string; hash: string; method: 'auto' | 'hand'; fetched_at: Date }>(
+    `SELECT id, content, hash, method, fetched_at FROM snapshots WHERE source_key = $1 AND url = $2 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [sourceKey, url])
   let problem = ''
   try {
-    await assertRobots(url, net)
     for (let attempt = 0; attempt <= POLICY.fetch.retries; attempt++) {
       if (attempt) await sleep((net.pauseMs ?? 1000) * 2 ** attempt)
       try {
+        await assertRobots(url, net)
         const res = await politeFetch(url, {}, net)
         if (res.status >= 500 || res.status === 429) throw new SourceDown(`the site answered ${res.status}`)
         if (!res.ok) { problem = `the site answered ${res.status}`; break }
-        const raw = await toText(res)
+        const raw = await textOf(await bodyOf(res))
         const text = sourceKey.startsWith('web:') ? slimHtml(raw) : raw
         const page = await keep(ctx, sourceKey, url, text, 'auto')
         await logStep(ctx.db, ctx.runId, {
@@ -163,6 +170,8 @@ export async function readPage(ctx: Ctx, sourceKey: string, url: string, net: Ne
       } catch (e) {
         if (e instanceof NotAllowed) throw e
         problem = reasonOf(e)
+        // Some sites are closed to other countries and stay silent. Waiting again and again would hold up the whole run.
+        if (problem === NO_ANSWER && (old || attempt)) break
       }
     }
   } catch (e) {
@@ -173,21 +182,22 @@ export async function readPage(ctx: Ctx, sourceKey: string, url: string, net: Ne
     problem = reasonOf(e)
   }
 
-  const old = await ctx.db.one<{ id: number; content: string; hash: string; fetched_at: Date }>(
-    `SELECT id, content, hash, fetched_at FROM snapshots WHERE source_key = $1 AND url = $2 ORDER BY fetched_at DESC LIMIT 1`, [sourceKey, url])
   if (old) {
     const day = new Date(old.fetched_at).toISOString().slice(0, 10)
-    await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'recovers', status: 'warn', url, ms: Date.now() - t0, summary: `${hostOf(url)} is down (${problem}). Using our copy from ${day}.` })
-    return { text: old.content, url, method: 'auto', snapshotId: old.id, hash: old.hash, fetchedAt: new Date(old.fetched_at) }
+    await logStep(ctx.db, ctx.runId, {
+      agent: 'scout', action: 'recovers', status: 'warn', url, ms: Date.now() - t0,
+      summary: `${hostOf(url)} could not be opened (${problem}). Using ${old.method === 'hand' ? 'the file a person added, saved on' : 'our copy from'} ${day}.`,
+    })
+    return { text: old.content, url, method: old.method, snapshotId: old.id, hash: old.hash, fetchedAt: new Date(old.fetched_at) }
   }
 
   const archived = await fromArchive(url, net).catch(() => null)
   if (archived) {
     const page = await keep(ctx, sourceKey, archived.url, archived.text, 'archive')
-    await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'recovers', status: 'warn', url: archived.url, ms: Date.now() - t0, summary: `${hostOf(url)} is down (${problem}). Using the Internet Archive copy from ${archived.date}.` })
+    await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'recovers', status: 'warn', url: archived.url, ms: Date.now() - t0, summary: `${hostOf(url)} could not be opened (${problem}). Using the Internet Archive copy from ${archived.date}.` })
     return page
   }
-  await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'reads a page', status: 'error', url, ms: Date.now() - t0, summary: `${hostOf(url)} could not be read (${problem}) and there is no older copy.` })
+  await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'reads a page', status: 'error', url, ms: Date.now() - t0, summary: `${hostOf(url)} could not be opened (${problem}) and there is no older copy.` })
   throw new SourceDown(problem)
 }
 
@@ -216,13 +226,21 @@ async function fromArchive(url: string, net: NetOptions): Promise<{ text: string
   const page = await politeFetch(at, {}, { ...net, pretendDown: [] })
   if (!page.ok) return null
   const t = hit.timestamp
-  return { text: await toText(page), url: at, date: `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}` }
+  return { text: await textOf(await bodyOf(page)), url: at, date: `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}` }
 }
 
 export const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
 
-function reasonOf(e: unknown): string {
+export const NO_ANSWER = 'no answer in time'
+const IN_WORDS: Record<string, string> = {
+  UND_ERR_CONNECT_TIMEOUT: NO_ANSWER, UND_ERR_HEADERS_TIMEOUT: NO_ANSWER, UND_ERR_BODY_TIMEOUT: NO_ANSWER, ETIMEDOUT: NO_ANSWER,
+  ECONNREFUSED: 'it refuses the connection', ECONNRESET: 'it broke off the connection', UND_ERR_SOCKET: 'it broke off the connection',
+  ENOTFOUND: 'the address does not exist', CERT_HAS_EXPIRED: 'its security certificate has expired',
+}
+export function reasonOf(e: unknown): string {
   const err = e as Error & { cause?: { code?: string } }
-  if (err.name === 'TimeoutError') return 'no answer in time'
-  return err.cause?.code ?? err.message ?? 'unknown problem'
+  if (err.name === 'TimeoutError') return NO_ANSWER
+  const code = err.cause?.code
+  if (code && /CERT|SIGNATURE|TLS/.test(code) && !IN_WORDS[code]) return 'its security certificate is not valid'
+  return (code && (IN_WORDS[code] ?? code)) || err.message || 'unknown problem'
 }

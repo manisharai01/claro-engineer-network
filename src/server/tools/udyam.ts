@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { FoundBusiness } from '../../shared/types.ts'
 import { looksLikePersonName } from '../../core/match.ts'
-import { politeFetch, SourceDown, type NetOptions } from './fetch.ts'
+import { assertRobots, NotAllowed, politeFetch, reasonOf, SourceDown, type NetOptions } from './fetch.ts'
 
 /**
  * Reads the public search of the Udyam business register. No login and no CAPTCHA.
@@ -47,6 +47,7 @@ class Session {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt) await new Promise((r) => setTimeout(r, (this.net.pauseMs ?? 1500) * attempt))
       try {
+        await assertRobots(PAGE, this.net)
         const res = await politeFetch(PAGE, fields
           ? { method: 'POST', body: new URLSearchParams({ ...this.hidden, ...fields }).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: this.cookie } }
           : {}, this.net)
@@ -58,7 +59,8 @@ class Session {
         this.hidden = hidden
         return
       } catch (e) {
-        last = (e as Error).message
+        if (e instanceof NotAllowed) throw e
+        last = reasonOf(e)
         if (e instanceof SourceDown) break
       }
     }

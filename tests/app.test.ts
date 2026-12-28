@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/server/app.ts'
 import type { Db } from '../src/server/db.ts'
+import { aiFromEnv } from '../src/server/llm.ts'
 import { maskText } from '../src/server/mask.ts'
 import { work, workJob } from '../src/server/runs.ts'
 import { TEXT } from '../src/shared/join-text.ts'
-import { newDb } from './helpers/fakes.ts'
+import { newDb, tinyPdf } from './helpers/fakes.ts'
 import { addLookup, portalText, town, townAi } from './helpers/town.ts'
 
 let db: Db
@@ -54,10 +55,47 @@ describe('login', () => {
   })
 })
 
+describe('lookups', () => {
+  const pdf = (lines: string[]) => Buffer.from(tinyPdf(lines)).toString('base64')
+  it('takes the PDF of a list that does not open from here', async () => {
+    const cookie = await loginAs('review-test')
+    const send = (body: object) => call('/lookups', { cookie, body: { source: 'tgnpdcl_2020', state: 'TELANGANA', ...body } })
+    const file = pdf(['List of vendors', '1 Hillpeak Energies, 1-2-3 Lake Road, Hanumakonda 506001, 9000000001', '2 Lotus Bay Solar, 4-5 Fort Street, Warangal 506002'])
+    expect((await send({ file })).json).toEqual({ read: 1, unit: 'pages' })
+    const saved = (await call('/lookups', { cookie })).json.saved[0]
+    expect(saved).toMatchObject({ source_key: 'tgnpdcl_2020', label: 'TELANGANA|', added_by: 'Mani' })
+    expect((await call(`/snapshots/${saved.id}`, { cookie })).text).toContain('Hillpeak Energies')
+    expect((await send({ file: Buffer.from('<html>').toString('base64') })).json.error).toContain('PDF')
+    expect((await send({ file: pdf([]) })).json.error).toContain('no readable text')
+    expect((await send({ file, state: 'MAHARASHTRA' })).json.error).toContain('another state')
+    expect((await send({ file, day: '2099-01-01' })).json.error).toContain('future')
+    expect((await call('/lookups', { cookie, body: { source: 'udyam', state: 'TELANGANA', text: 'x'.repeat(50) } })).status).toBe(400)
+  })
+})
+
+describe('AI spending', () => {
+  it('a monthly limit protects the free hosting, an own key has none', () => {
+    const gateway = { ANTHROPIC_API_KEY: 'x', ANTHROPIC_BASE_URL: 'https://site.example/.netlify/ai/' }
+    expect(aiFromEnv(gateway).monthLimit).toBe(1)
+    expect(aiFromEnv({ ...gateway, AI_MONTH_LIMIT: '0.5' }).monthLimit).toBe(0.5)
+    expect(aiFromEnv({ ANTHROPIC_API_KEY: 'x' }).monthLimit).toBeNull()
+  })
+  it('at the monthly limit no new goal starts', async () => {
+    app = createApp({ db, ai: { ...townAi(), monthLimit: 1 }, env, start: async () => {} })
+    const cookie = await loginAs('review-test')
+    const goal = 'Find 8 reliable solar installers near Hanumakonda.'
+    await db.rows(`INSERT INTO steps (agent, action, summary, cost_usd, created_at) VALUES ('planner', 'x', 'x', 5, now() - interval '31 days'), ('planner', 'x', 'x', 0.9, now() - interval '3 days')`)
+    expect((await call('/runs', { cookie })).json.ai).toEqual({ month: 0.9, limit: 1 })
+    expect((await call('/runs', { cookie, body: { goal } })).status).toBe(200)
+    await db.rows(`INSERT INTO steps (agent, action, summary, cost_usd) VALUES ('planner', 'x', 'x', 0.1)`)
+    expect((await call('/runs', { cookie, body: { goal } })).json.error).toContain('$1.00 for 30 days')
+  })
+})
+
 describe('the whole way, from the typed goal to a tester who joins', () => {
   it('works through the same calls the screens make', async () => {
     const cookie = await loginAs('review-test')
-    expect((await call('/lookups', { cookie, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText() } })).json).toEqual({ read: 10 })
+    expect((await call('/lookups', { cookie, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText(), day: '2026-12-20' } })).json).toEqual({ read: 10, unit: 'vendors' })
     const { id } = (await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda and get them to join us.' } })).json
     expect((await call('/runs', { cookie, body: { goal: 'Another goal at the same time please' } })).status).toBe(409)
     await busy
@@ -66,6 +104,8 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     const leads = await call(`/runs/${id}/leads`, { cookie })
     expect(leads.json.leads).toHaveLength(10)
     expect(leads.text).not.toMatch(/90000000\d\d/) // phones are shortened on screen
+    // The evidence carries the day of the lookup, not the day of the run
+    expect(leads.json.leads[0].evidence.find((e: { method: string }) => e.method === 'hand').seenAt).toMatch(/^2026-12-20/)
     const saved = leads.json.leads[0].evidence[0].snapshotId
     expect((await call(`/snapshots/${saved}`, { cookie })).text).toContain('Saved copy of https://')
 

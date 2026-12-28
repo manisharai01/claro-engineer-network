@@ -13,7 +13,7 @@ export function statusPill(r: { status: string; drafts?: number }) {
 }
 
 export default function Goals({ ready }: { ready: boolean }) {
-  const { data, error } = useLoad<{ runs: RunLine[]; sources: SourceInfo[] }>(() => api('/runs'), [])
+  const { data, error } = useLoad<{ runs: RunLine[]; sources: SourceInfo[]; ai: { month: number; limit: number | null } }>(() => api('/runs'), [])
   const [goal, setGoal] = useState('')
   const [down, setDown] = useState<string[]>([])
   const start = async () => { const r = await post<{ id: number }>('/runs', { goal, pretendDown: down }); go(`/goals/${r.id}/log`) }
@@ -31,6 +31,7 @@ export default function Goals({ ready }: { ready: boolean }) {
           ))}
         </details>
         <Button kind="main" run={start} disabled={!ready || goal.trim().length < 10}>Start</Button>
+        {data?.ai.limit != null && <p className="muted small">AI cost in the last 30 days: {usd(data.ai.month)} of {usd(data.ai.limit)}. At the limit the AI stops, so that the free hosting stays online.</p>}
       </section>
       <h2>Goals so far</h2>
       {!data ? <Loading error={error} /> : !data.runs.length ? <p className="muted">None yet. Type the first one above.</p> : (

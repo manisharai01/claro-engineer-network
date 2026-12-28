@@ -71,6 +71,8 @@ export const POLICY = {
     minInDepth: 15,
     maxInDepth: 30,
     maxTurnsPerBusiness: 6,
+    /** A web search costs a cent, about as much as checking ten businesses. */
+    maxWebSearches: 10,
   },
 
   campaign: {
@@ -81,8 +83,12 @@ export const POLICY = {
     message: { maxChars: 700, followupMaxChars: 450 },
   },
 
-  /** Hard stops on AI spending, in US dollars. */
-  aiBudget: { perRun: 1.0, perDay: 3.0 },
+  /**
+   * Hard stops on AI spending, in US dollars. On Netlify's free plan the AI and the hosting share
+   * 300 credits a month, $1 is 180 of them, and at zero every site of the team goes offline.
+   * So a lower stop for 30 days applies there. AI_MONTH_LIMIT in the environment changes it.
+   */
+  aiBudget: { perRun: 0.75, perDay: 3.0, perMonthOnFreeCredits: 1.0 },
 
   /** Sending is locked to people who agreed to test. */
   testers: { maxPerCampaign: 5 },

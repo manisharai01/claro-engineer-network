@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { MODEL_PRICES, POLICY } from '../shared/policy.ts'
-import type { Db } from './db.ts'
+import type { Db, Query } from './db.ts'
 import { logStep, type Agent } from './log.ts'
 
 /**
@@ -25,6 +25,8 @@ export interface AiConfig {
   local: boolean
   /** How many AI calls may run side by side. */
   parallel: number
+  /** Stop after this many dollars in 30 days. Null: only the limits per goal and per day. */
+  monthLimit: number | null
 }
 
 export interface Ctx {
@@ -38,14 +40,35 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
   const sdk = local
     ? new Anthropic({ baseURL: local, apiKey: 'local', timeout: 300_000, maxRetries: 1 })
     : new Anthropic({ timeout: 120_000, maxRetries: 4 })
+  // Netlify's AI Gateway sets its own address. With an own Anthropic key there is none.
+  const onNetlifyCredits = !!env.ANTHROPIC_BASE_URL && !env.ANTHROPIC_BASE_URL.includes('api.anthropic.com')
   return {
-    client: { create: (p) => sdk.messages.create(p) },
+    client: { create: (p) => (local ? sdk.messages.create(p) : wholeAnswer(sdk, p)) },
     models: {
       smart: env.MODEL_SMART || (local ? 'qwen3.5:9b' : 'claude-opus-5-6'),
       fast: env.MODEL_FAST || (local ? 'qwen3.5:9b' : 'claude-haiku-5-5'),
     },
     local: !!local,
     parallel: Number(env.AI_PARALLEL) || (local ? 1 : 4),
+    monthLimit: local ? null : Number(env.AI_MONTH_LIMIT) || (onNetlifyCredits ? POLICY.aiBudget.perMonthOnFreeCredits : null),
+  }
+}
+
+/**
+ * Takes the answer as a stream and gives it back whole. A long answer sent in one piece leaves the line
+ * silent for a minute or more, and the servers in between hang up on silent lines.
+ */
+async function wholeAnswer(sdk: Anthropic, p: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> {
+  try {
+    return await sdk.messages.stream(p, { signal: AbortSignal.timeout(300_000) }).finalMessage()
+  } catch (e) {
+    // The SDK has already tried again when there was no connection or an error status. What is left is
+    // an answer that broke off in the middle. It gets one more try, in one piece this time, in case a
+    // server in between does not pass streams on.
+    const triedBySdk = e instanceof Anthropic.APIConnectionError || (e instanceof Anthropic.APIError && !!e.status)
+    if (triedBySdk || e instanceof Anthropic.APIUserAbortError || !(e instanceof Anthropic.AnthropicError)) throw e
+    await new Promise((r) => setTimeout(r, 2000))
+    return sdk.messages.create(p, { timeout: 240_000, maxRetries: 1 })
   }
 }
 
@@ -66,15 +89,22 @@ export function costOf(model: string, u: Anthropic.Usage): number {
   )
 }
 
-/** Stops before the call that would go over the limit, not after it. */
-async function checkSpend(ctx: Ctx) {
-  const s = await ctx.db.one<{ run: number; day: number }>(
+/** What the AI has cost so far: this goal, the last 24 hours, the last 30 days. */
+export async function spent(db: Query, runId: number | null) {
+  return (await db.one<{ run: number; day: number; month: number }>(
     `SELECT COALESCE(SUM(cost_usd) FILTER (WHERE run_id = $1), 0)::float8 AS run,
-            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '24 hours'), 0)::float8 AS day FROM steps`,
-    [ctx.runId],
-  )
-  if (s && s.run >= POLICY.aiBudget.perRun) throw new BudgetError(`This goal has used its AI limit of $${POLICY.aiBudget.perRun}.`)
-  if (s && s.day >= POLICY.aiBudget.perDay) throw new BudgetError(`Today's AI limit of $${POLICY.aiBudget.perDay} is used up.`)
+            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '24 hours'), 0)::float8 AS day,
+            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '30 days'), 0)::float8 AS month FROM steps`, [runId]))!
+}
+export const monthLimitReached = (limit: number) => `The AI limit of $${limit.toFixed(2)} for 30 days is used up. It protects the free hosting, which would go offline without credits.`
+
+/** Stops before a call when a limit is reached. */
+export async function checkSpend(ctx: Ctx) {
+  const s = await spent(ctx.db, ctx.runId)
+  const B = POLICY.aiBudget
+  if (s.run >= B.perRun) throw new BudgetError(`This goal has used its AI limit of $${B.perRun.toFixed(2)}.`)
+  if (s.day >= B.perDay) throw new BudgetError(`Today's AI limit of $${B.perDay.toFixed(2)} is used up.`)
+  if (ctx.ai.monthLimit !== null && s.month >= ctx.ai.monthLimit) throw new BudgetError(monthLimitReached(ctx.ai.monthLimit))
 }
 
 interface CallInfo {
@@ -143,7 +173,8 @@ export async function askJson<T>(ctx: Ctx, q: AskInput<T>): Promise<T> {
     else if (reason === 'schema_enforcement_failed') problem = 'the answer did not fit the form'
     else {
       try {
-        const parsed = q.schema.safeParse(findJson(textOf(message)))
+        const texts = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : []))
+        const parsed = q.schema.safeParse(findJson(texts.at(-1) ?? ''))
         if (parsed.success) {
           await logStep(ctx.db, ctx.runId, { agent: q.agent, action: q.action, summary: q.summary?.(parsed.data) ?? 'Answered', url: q.url, ...usage })
           return parsed.data

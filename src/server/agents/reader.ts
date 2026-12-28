@@ -130,7 +130,7 @@ const SiteAnswer = z.object({
 export interface SiteReport {
   url: string
   snapshotId: number
-  method: 'auto' | 'archive'
+  method: Page['method']
   record: FoundBusiness
   doesSolar: boolean
   services: string[]
@@ -167,7 +167,7 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
   // The start of a page says who it is, the end of it has the address and phone
   const shown = text.length > 12_000 ? `${text.slice(0, 7000)}\n[...]\n${text.slice(-5000)}` : text
   const a = await askJson(ctx, {
-    agent: 'reader', action: 'reads a website', tier: 'fast', url, schema: SiteAnswer, maxTokens: 1500,
+    agent: 'reader', action: 'reads a website', tier: 'fast', url, schema: SiteAnswer, maxTokens: 3000,
     system: READ_WEBSITE, user: `Website: ${hostOf(url)}\n${fence(shown)}`,
     summary: (x) => { const s = x as z.infer<typeof SiteAnswer>; return `${hostOf(url)}: ${s.companyName ?? 'no company name'}, ${s.doesSolar ? 'does solar work' : 'says nothing about solar'}` },
   })

@@ -42,7 +42,7 @@ export interface CampaignPage {
 
 export interface Check { id: number; kind: string; subject: string; claim: string; quote: string | null; url: string | null; verdict: 'right' | 'wrong' | 'unclear' | null; note: string | null; checked_by: string | null }
 export interface LookupPage {
-  sources: { key: string; name: string; url: string; steps: string[]; perDistrict: boolean }[]
+  sources: { key: string; name: string; url: string; steps: string[]; perDistrict: boolean; file: boolean; states: string[] | 'all' }[]
   states: string[]; districts: Record<string, string[]>
   saved: { id: number; source_key: string; label: string; added_by: string; fetched_at: string; size: number }[]
 }

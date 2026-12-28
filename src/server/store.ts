@@ -78,10 +78,11 @@ const fingerprintOf = (rec: FoundBusiness) => sha([nameKey(rec.name), rec.distri
 
 export async function saveEvidence(q: Query, businessId: number, input: Omit<SaveInput, 'records' | 'state'>, rec: FoundBusiness, matchedBy: string): Promise<number> {
   const row = await q.one<{ id: number }>(
-    `INSERT INTO evidence (business_id, snapshot_id, source_key, source_name, kind, url, method, matched_by, data, fingerprint)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+    // The date is the day the source was read, also when a hand lookup is used weeks later
+    `INSERT INTO evidence (business_id, snapshot_id, source_key, source_name, kind, url, method, matched_by, data, fingerprint, seen_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, COALESCE((SELECT fetched_at FROM snapshots WHERE id = $2), now()))
      ON CONFLICT (business_id, source_key, fingerprint) DO UPDATE
-       SET data = EXCLUDED.data, snapshot_id = EXCLUDED.snapshot_id, url = EXCLUDED.url, method = EXCLUDED.method, seen_at = now()
+       SET data = EXCLUDED.data, snapshot_id = EXCLUDED.snapshot_id, url = EXCLUDED.url, method = EXCLUDED.method, seen_at = EXCLUDED.seen_at
      RETURNING id`,
     [businessId, input.snapshotId, input.sourceKey, input.sourceName, input.kind, input.url, input.method, matchedBy, json(rec), fingerprintOf(rec)])
   return row!.id

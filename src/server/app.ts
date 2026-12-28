@@ -11,13 +11,13 @@ import { isProof, resultsOf, type Results, type Suggestion } from './agents/lear
 import { COOKIE, login, makeSession, readSession, type Session } from './auth.ts'
 import * as C from './campaigns.ts'
 import type { Db } from './db.ts'
-import type { AiConfig, Ctx } from './llm.ts'
+import { monthLimitReached, spent, type AiConfig, type Ctx } from './llm.ts'
 import { maskEmail, maskPhone, maskText } from './mask.ts'
 import { deleteEverything, retention, setReviewDate } from './retention.ts'
 import { createJob, createRun, redoCampaigns, type RunRow } from './runs.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
 import { chooseLeads, leadFacts } from './store.ts'
-import { sha } from './tools/fetch.ts'
+import { sha, textOf } from './tools/fetch.ts'
 import { parseDeactivated, parsePortalList } from './tools/portal.ts'
 import { lookupLabel } from './agents/scout.ts'
 
@@ -106,11 +106,12 @@ export function createApp({ db, ai, env, start }: AppDeps) {
          (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'draft') AS drafts,
          (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'approved') AS approved
        FROM runs r ORDER BY r.id DESC LIMIT 50`)
-    return c.json({ runs: rows, sources: SOURCES.map((s) => ({ key: s.key, name: s.name, access: s.access })) })
+    return c.json({ runs: rows, sources: SOURCES.map((s) => ({ key: s.key, name: s.name, access: s.access })), ai: { month: (await spent(db, null)).month, limit: ai.monthLimit } })
   })
   app.post('/runs', async (c) => {
     const f = await body(c, z.object({ goal: z.string().trim().min(10, 'Please write a full sentence, for example "Find 20 reliable solar installers near Warangal".').max(400, 'Please keep it under 400 characters.'), pretendDown: z.array(z.string()).max(6).default([]) }))
     if (aiState() === 'missing') throw new C.UserError('No AI is connected yet. See the README, section "AI access".')
+    if (ai.monthLimit !== null && (await spent(db, null)).month >= ai.monthLimit) throw new C.UserError(monthLimitReached(ai.monthLimit), 409)
     const busy = await db.one<{ id: number }>(`SELECT id FROM runs WHERE status IN ('queued', 'running') AND (lease_until > now() OR created_at > now() - interval '1 minute') LIMIT 1`)
     if (busy) throw new C.UserError(`Goal ${busy.id} is still running. One at a time, please.`, 409)
     const id = await createRun(db, f.goal, c.get('user').name, f.pretendDown.filter((k) => sourceByKey(k)))
@@ -263,24 +264,40 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     return c.json({ ok: true })
   })
 
-  // Hand lookups
+  // Hand lookups, and files of lists that do not open from where this server stands
+  const FILE_STEPS = ['Open the link on your own computer and save the PDF.', 'Choose the saved file here. The next goal uses it when the site does not answer.']
   app.get('/lookups', async (c) => c.json({
-    sources: SOURCES.filter((s) => s.access === 'hand').map((s) => ({ key: s.key, name: s.name, url: s.url, steps: s.steps ?? [], perDistrict: s.type === 'portal' })),
+    sources: SOURCES.filter((s) => s.type !== 'register').map((s) => ({ key: s.key, name: s.name, url: s.url, steps: s.steps ?? FILE_STEPS, perDistrict: s.type === 'portal', file: s.type === 'pdf', states: s.states })),
     states: STATES, districts: DISTRICTS,
     saved: await db.rows('SELECT id, source_key, label, added_by, fetched_at, length(content) AS size FROM snapshots WHERE method = \'hand\' ORDER BY id DESC LIMIT 60'),
   }))
   app.post('/lookups', async (c) => {
-    const f = await body(c, z.object({ source: z.string(), state: z.enum(STATES), district: z.string().default(''), text: z.string().min(20, 'Please paste the text of the page.').max(400_000), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }))
+    const f = await body(c, z.object({
+      source: z.string(), state: z.enum(STATES), district: z.string().default(''),
+      text: z.string().max(400_000, 'This text is too long.').default(''), file: z.string().max(5_500_000, 'This file is too big. 4 MB is the most.').default(''),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please pick a date.').optional(),
+    }))
     const s = sourceByKey(f.source)
-    if (!s || s.access !== 'hand') throw new C.UserError('This source is not looked up by hand.')
+    if (!s || s.type === 'register') throw new C.UserError('This source is not looked up by hand.')
+    // Somewhere on earth it is already tomorrow
+    if (f.day && new Date(f.day).getTime() > Date.now() + 14 * 3600_000) throw new C.UserError('The date is in the future.')
     const portal = s.type === 'portal'
     if (portal && !DISTRICTS[f.state]!.includes(f.district)) throw new C.UserError('Please pick a district.')
-    const n = portal ? parsePortalList(f.text, f.district).length : parseDeactivated(f.text).length
-    if (!n) throw new C.UserError('No vendor could be read from this text. Please copy the whole page again.')
-    if (f.day && new Date(f.day) > new Date()) throw new C.UserError('The date is in the future.')
+    if (s.states !== 'all' && !s.states.includes(f.state)) throw new C.UserError('This list is for another state.')
+    let text = f.text
+    let read: { read: number; unit: 'vendors' | 'pages' }
+    if (s.type === 'pdf') {
+      const bytes = new Uint8Array(Buffer.from(f.file, 'base64'))
+      if (new TextDecoder('latin1').decode(bytes.slice(0, 5)) !== '%PDF-') throw new C.UserError('Please choose the PDF file of this list.')
+      text = await textOf(bytes).catch(() => { throw new C.UserError('This PDF has no readable text.') })
+      read = { read: text.match(/^\[page \d+\]$/gm)?.length ?? 1, unit: 'pages' }
+    } else {
+      read = { read: portal ? parsePortalList(text, f.district).length : parseDeactivated(text).length, unit: 'vendors' }
+      if (!read.read) throw new C.UserError('No vendor could be read from this text. Please copy the whole page again.')
+    }
     await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label, added_by, fetched_at) VALUES ($1, $2, $3, $4, 'hand', $5, $6, COALESCE($7::timestamptz, now()))`,
-      [s.key, s.url, f.text, sha(f.text), lookupLabel(f.state, portal ? f.district : ''), c.get('user').name, f.day ?? null])
-    return c.json({ read: n })
+      [s.key, s.url, text.replaceAll('\u0000', ''), sha(text), lookupLabel(f.state, portal ? f.district : ''), c.get('user').name, f.day ?? null])
+    return c.json(read)
   })
 
   // Data

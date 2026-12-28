@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
  *   npm run lookups                      → http://localhost:3400
  *   npm run lookups -- https://my-site   → the hosted app
  * Files: lookups/<source>__<STATE>__<DISTRICT>__<day>.txt, or without the district for state lists.
+ * A list the server cannot open itself is a PDF: lookups/<source>__<STATE>__<day>.pdf
  */
 const base = (process.argv[2] ?? 'http://localhost:3400').replace(/\/$/, '')
 const password = process.env.ADMIN_PASSWORD
@@ -12,17 +13,17 @@ if (!password) throw new Error('Please set ADMIN_PASSWORD in .env. It has to be 
 
 const send = async (path: string, body: unknown, cookie = '') => {
   const r = await fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify(body) })
-  const answer = await r.json().catch(() => ({})) as { error?: string; read?: number }
+  const answer = await r.json().catch(() => ({})) as { error?: string; read?: number; unit?: string }
   if (!r.ok) throw new Error(`${path}: ${answer.error ?? r.status}`)
   return { answer, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' }
 }
 
-const files = existsSync('lookups') ? readdirSync('lookups').filter((f) => f.endsWith('.txt')) : []
+const files = existsSync('lookups') ? readdirSync('lookups').filter((f) => /\.(txt|pdf)$/.test(f)) : []
 if (!files.length) throw new Error('There are no files in the lookups folder.')
 const { cookie } = await send('/login', { name: 'Import', password })
 for (const f of files) {
-  const part = f.replace(/\.txt$/, '').split('__')
+  const part = f.replace(/\.(txt|pdf)$/, '').split('__')
   const [source, state] = part
-  const { answer } = await send('/lookups', { source, state, district: part.length > 3 ? part[2] : '', day: part.at(-1), text: readFileSync(`lookups/${f}`, 'utf8') }, cookie)
-  console.log(`${f}: ${answer.read} vendors`)
+  const { answer } = await send('/lookups', { source, state, district: part.length > 3 ? part[2] : '', day: part.at(-1), ...(f.endsWith('.pdf') ? { file: readFileSync(`lookups/${f}`, 'base64') } : { text: readFileSync(`lookups/${f}`, 'utf8') }) }, cookie)
+  console.log(`${f}: ${answer.read} ${answer.unit}`)
 }

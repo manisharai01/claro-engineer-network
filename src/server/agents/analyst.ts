@@ -8,7 +8,7 @@ import { inParallel, runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { businessesInArea, chooseLeads, deactivatedInfo, evidenceOf, mergeBusinesses, rescore, saveEvidence } from '../store.ts'
 import { hostOf, NotAllowed, SourceDown, type NetOptions } from '../tools/fetch.ts'
-import { searchIsOff, searchWeb } from '../tools/search.ts'
+import { searchesLeft, searchIsOff, searchWeb } from '../tools/search.ts'
 import type { Plan } from './planner.ts'
 import { readWebsite, type SiteReport } from './reader.ts'
 
@@ -100,7 +100,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
       name: 'search_web',
       description: 'Searches the web, for example for the company website. Returns page titles and addresses. Use it when no website is known.',
       input: z.object({ query: z.string() }),
-      run: async ({ query }) => ({ results: await searchWeb(ctx, query) }),
+      run: async ({ query }) => ((await searchesLeft(ctx)) ? { results: await searchWeb(ctx, query) } : { results: [], note: 'No web searches are left for this goal. Finish with what you have.' }),
     })]),
     tool({
       name: 'finish',
@@ -146,7 +146,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
   ]
 
   const ok = await runAgent(ctx, {
-    agent: 'analyst', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 2500, maxTurns: POLICY.analyst.maxTurnsPerBusiness, doneTool: 'finish',
+    agent: 'analyst', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 6000, maxTurns: POLICY.analyst.maxTurnsPerBusiness, doneTool: 'finish',
     system: ANALYST, user: file, tools,
   })
   evidence = await evidenceOf(ctx.db, b.id)

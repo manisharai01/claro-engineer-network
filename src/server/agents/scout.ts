@@ -6,7 +6,7 @@ import { runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { sourceByKey, type Source } from '../sources.ts'
 import { businessesInArea, saveRecords, type SaveReport } from '../store.ts'
-import { keep, politeFetch, readPage, type NetOptions } from '../tools/fetch.ts'
+import { assertRobots, keep, politeFetch, readPage, type NetOptions } from '../tools/fetch.ts'
 import { parsePortalList } from '../tools/portal.ts'
 import { parseRegisterPage, searchRegister, type RegisterCode } from '../tools/udyam.ts'
 import type { Plan } from './planner.ts'
@@ -64,7 +64,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         used.add(s.key)
         const label = s.type === 'deactivated' ? `${plan.state}|%` : lookupLabel(plan.state, d)
         const snap = await ctx.db.one<{ id: number; content: string; fetched_at: Date; added_by: string }>(
-          'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC LIMIT 1', [s.key, label])
+          'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC, id DESC LIMIT 1', [s.key, label])
         if (!snap) {
           await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} has not been looked up for ${placeName(d)} yet. The site does not let programs in. Add it on the Lookups page to get better scores.` })
           return { missing: true, note: 'Nobody has looked this up yet. A person was asked to do it. Go on without it.' }
@@ -104,6 +104,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const c = codes.get(`${d}:${i.code}`)
         if (!c) throw new Error('Search the register for this district first, then use a code from the result.')
         const udyam = sourceByKey('udyam')!
+        await assertRobots(c.url, net)
         const res = await politeFetch(c.url, {}, net)
         if (!res.ok) throw new Error(`The register answered ${res.status}`)
         const { records, personNames, total } = parseRegisterPage(await res.text())
@@ -134,7 +135,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
   ]
 
   const finished = await runAgent(ctx, {
-    agent: 'scout', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 2000, maxTurns: POLICY.scout.maxAgentTurns, doneTool: 'done',
+    agent: 'scout', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 6000, maxTurns: POLICY.scout.maxAgentTurns, doneTool: 'done',
     system: SCOUT, tools,
     user: `Goal area: ${plan.districts.join(' and ')}, ${plan.state}
 Target: at least ${POLICY.scout.targetBusinesses} businesses in the area
