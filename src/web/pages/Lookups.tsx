@@ -44,7 +44,7 @@ export default function Lookups() {
         <label>{s.file ? 'PDF file' : 'Or a saved text file'}<input key={picks} type="file" accept={s.file ? '.pdf,application/pdf' : '.txt,text/plain'} onChange={async (e) => { const f = e.target.files?.[0]; if (f) (s.file ? setFile : setText)(await read(f, s.file ? 'base64' : 'text')) }} /></label>
         <Button kind="main" disabled={(s.file ? !file : text.length < 20) || !when || (s.perDistrict && !district)} run={async () => {
           const r = await post<{ read: number; unit: string }>('/lookups', { source, state: inState, district: s.perDistrict ? district : '', day: when, ...(s.file ? { file } : { text }) })
-          setSaid(`${r.read} ${r.unit} read and saved.`); empty(); await reload()
+          setSaid(`${r.read} ${r.read === 1 ? r.unit.slice(0, -1) : r.unit} read and saved.`); empty(); await reload()
         }}>Read and save</Button>
         {said && <Notice tone="good">{said}</Notice>}
       </section>

@@ -15,7 +15,7 @@ await addLookup(db)
 const env = { ADMIN_PASSWORD: 'admin-demo', REVIEWER_PASSWORD: 'demo', ANTHROPIC_API_KEY: 'not-used' }
 const app = new Hono()
 app.route('/', createApp({
-  db, ai: townAi(), env,
+  db, ai: { ...townAi(), monthLimit: 1 }, env,
   start: async (w) => { const deps = { db, ai: townAi(), net: town() }; void (w.kind === 'run' ? work(deps, w.id) : workJob(deps, w.id)) },
 }))
 app.use('/*', serveStatic({ root: './dist' }))

@@ -80,11 +80,11 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 - **Polite reading.** robots.txt, a clear name, a pause between calls. No CAPTCHA is bypassed: such sites are looked up by a person on the Lookups page and marked "looked up by hand".
 - **Private people.** Rows of a register that are only a person's name are left out. No Aadhaar, PAN or bank details. The leaderboard shows a first name only, and only with consent.
 - **Deletion.** Everything is deleted 30 days after the review date, by a daily job or by the admin.
-- **AI spending.** $1 per goal and $3 per day, then the work stops and can go on later.
+- **AI spending.** $0.75 per goal, 10 web searches per goal and $3 per day, then the work stops and can go on later. On free hosting credits there is one more stop at $1 in 30 days.
 
 ## Tests
 
-`npm test` runs 118 tests: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, login and deletion.
+`npm test` runs 126 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, login and deletion.
 
 ## Put it online
 
@@ -94,11 +94,14 @@ The repository is ready for Netlify: site, functions, database and AI access com
 2. Set `ADMIN_PASSWORD` and `REVIEWER_PASSWORD` as environment variables. Set `ANTHROPIC_API_KEY` too, or leave it out to use Netlify's AI Gateway.
 3. Deploy. The database tables are created by the deploy.
 
+On Netlify's free plan the AI and the hosting share 300 credits a month, and at zero the site goes offline. That is why the app stops the AI at $1 in 30 days when it runs on the gateway. `AI_MONTH_LIMIT` changes this, and an own Anthropic key has no monthly stop.
+
 The planner and the campaign manager use Claude Opus 5.6, which needs an account with normal 30-day data retention. Everything that reads many pages uses Claude Haiku 5.5. Both can be changed with `MODEL_SMART` and `MODEL_FAST`.
 
 ## Known limits
 
 - PM Surya Ghar does not let programs in, so its vendor list has to be pasted by hand for each district.
+- The hosted app runs in the US, and the TGNPDCL site does not answer from there. Its PDF was added by hand on the Lookups page. On a laptop in India the program reads it by itself.
 - I found no official vendor list with contacts for Andhra Pradesh and Madhya Pradesh. Goals there use the Udyam register, company websites and hand lookups, so fewer firms reach "verified".
 - The Telugu, Hindi and Marathi texts were not read by a native speaker yet.
 - The unit costs of the offer items are my assumptions.
