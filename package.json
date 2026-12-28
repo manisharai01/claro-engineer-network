@@ -9,6 +9,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "tsx --env-file=.env src/server/local.ts",
+    "demo": "tsx tests/demo.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

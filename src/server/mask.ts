@@ -1,0 +1,5 @@
+/** Contact details are only needed for matching, so screens show them shortened. */
+export const maskPhone = (p: string) => p.slice(0, 2) + '••••••' + p.slice(-2)
+export const maskEmail = (e: string) => e.replace(/^(.{2})[^@]*@/, '$1••@')
+export const maskText = (s: string) =>
+  s.replace(/(?<!\d)(?:\+?91[\s-]?)?([6-9]\d)(?:\d{2}[\s-]?\d{4}|\d{3}[\s-]?\d{3})(\d{2})(?!\d)/g, '$1••••••$2').replace(/([\w.+-]{2})[\w.+-]*(\s?(?:@|\[at\])\s?[\w.\-[\]]+)/gi, '$1••$2')
