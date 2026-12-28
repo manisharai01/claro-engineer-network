@@ -1,0 +1,156 @@
+import { z } from 'zod'
+import { SCOUT } from '../../../prompts/scout.ts'
+import { POLICY } from '../../shared/policy.ts'
+import { runAgent, tool, type Ctx } from '../llm.ts'
+import { logStep } from '../log.ts'
+import { sourceByKey, type Source } from '../sources.ts'
+import { businessesInArea, saveRecords, type SaveReport } from '../store.ts'
+import { keep, politeFetch, readPage, type NetOptions } from '../tools/fetch.ts'
+import { parsePortalList } from '../tools/portal.ts'
+import { parseRegisterPage, searchRegister, type RegisterCode } from '../tools/udyam.ts'
+import type { Plan } from './planner.ts'
+import { readList } from './reader.ts'
+
+export const lookupLabel = (state: string, district: string) => `${state}|${district}`
+
+/** Finds businesses. The model decides the order and what is worth opening, code reads and saves. */
+export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise<{ inArea: number; note: string }> {
+  const codes = new Map<string, RegisterCode & { district: string }>()
+  const used = new Set<string>()
+  let note = ''
+  let saidDone = false
+
+  const progress = async (r: SaveReport, extra: Record<string, unknown> = {}) => {
+    const total = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
+    return { records_read: r.read, new_businesses: r.added, already_known: r.merged, ...extra, businesses_in_area_now: total, target: POLICY.scout.targetBusinesses }
+  }
+  const planned = (key: string, access: Source['access']) => {
+    const s = sourceByKey(key)
+    if (!s || !plan.sources.some((p) => p.key === key)) throw new Error(`"${key}" is not in the plan.`)
+    if (s.access !== access) throw new Error(access === 'auto' ? `${s.name} can only be looked up by a person. Use use_hand_lookup.` : `${s.name} is read by program, not by hand.`)
+    return s
+  }
+  const district = (d: string) => {
+    const hit = plan.districts.find((x) => x === d.toUpperCase().trim())
+    if (!hit) throw new Error(`The plan covers only ${plan.districts.join(', ')}.`)
+    return hit
+  }
+
+  const tools = [
+    tool({
+      name: 'read_list',
+      description: 'Reads a published vendor list (PDF) from the plan and saves every business in it. Use the source key.',
+      input: z.object({ source: z.string() }),
+      run: async ({ source }) => {
+        const s = planned(source, 'auto')
+        if (s.type !== 'pdf') throw new Error('This source is a search page. Use search_register.')
+        const page = await readPage(ctx, s.key, s.url, net)
+        const records = await readList(ctx, s, page, plan.state, net)
+        used.add(s.key)
+        const r = await saveRecords(ctx, { sourceKey: s.key, sourceName: s.name, kind: s.kind, url: page.url, method: page.method, snapshotId: page.snapshotId, state: plan.state, records })
+        const here = records.filter((x) => x.district && plan.districts.includes(x.district)).length
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: page.url, summary: `${s.name}: ${r.added} new, ${r.merged} already known, ${here} based in the area` })
+        return progress(r, { based_in_area: here })
+      },
+    }),
+    tool({
+      name: 'use_hand_lookup',
+      description: 'Uses what a person copied from a site that does not let programs in. Give the source key and one district.',
+      input: z.object({ source: z.string(), district: z.string() }),
+      run: async (i) => {
+        const s = planned(i.source, 'hand')
+        const d = district(i.district)
+        used.add(s.key)
+        const label = s.type === 'deactivated' ? `${plan.state}|%` : lookupLabel(plan.state, d)
+        const snap = await ctx.db.one<{ id: number; content: string; fetched_at: Date; added_by: string }>(
+          'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC LIMIT 1', [s.key, label])
+        if (!snap) {
+          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} has not been looked up for ${d} yet. The site does not let programs in. Add it on the Lookups page to get better scores.` })
+          return { missing: true, note: 'Nobody has looked this up yet. A person was asked to do it. Go on without it.' }
+        }
+        const day = new Date(snap.fetched_at).toISOString().slice(0, 10)
+        if (s.type === 'deactivated') {
+          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}: list for ${plan.state} from ${day} will be used to check every business` })
+          return { available: true, looked_up_on: day, note: 'The analyst checks every business against it.' }
+        }
+        const records = parsePortalList(snap.content, d)
+        const r = await saveRecords(ctx, { sourceKey: s.key, sourceName: s.name, kind: s.kind, url: s.url, method: 'hand', snapshotId: snap.id, state: plan.state, records })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'uses a hand lookup', url: s.url, summary: `${s.name}, ${d}: ${records.length} vendors looked up by hand on ${day}. ${r.added} new, ${r.merged} already known` })
+        return progress(r, { looked_up_on: day })
+      },
+    }),
+    tool({
+      name: 'search_register',
+      description: 'Searches the Udyam business register in one district for kinds of work that contain a word. Returns the kinds of work with the number of businesses.',
+      input: z.object({ district: z.string(), word: z.string() }),
+      run: async (i) => {
+        planned('udyam', 'auto')
+        const d = district(i.district)
+        const t0 = Date.now()
+        const found = await searchRegister(plan.state, d, i.word, net)
+        used.add('udyam')
+        for (const c of found) codes.set(`${d}:${c.code}`, { ...c, district: d })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${d}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing found'}` })
+        return { kinds_of_work: found.map((c) => ({ code: c.code, what: c.what, businesses: c.count })) }
+      },
+    }),
+    tool({
+      name: 'open_register',
+      description: 'Opens one kind of work from the last register search and saves its businesses. Rows that are only a person\'s name are left out, because private people join by sign-up.',
+      input: z.object({ district: z.string(), code: z.string() }),
+      run: async (i) => {
+        const d = district(i.district)
+        const c = codes.get(`${d}:${i.code}`)
+        if (!c) throw new Error('Search the register for this district first, then use a code from the result.')
+        const udyam = sourceByKey('udyam')!
+        const res = await politeFetch(c.url, {}, net)
+        if (!res.ok) throw new Error(`The register answered ${res.status}`)
+        const { records, personNames, total } = parseRegisterPage(await res.text())
+        records.forEach((r) => { r.district = d })
+        // Only the kept columns are stored. The raw page also has social category and gender.
+        const page = await keep(ctx, 'udyam', c.url, records.map((r) => r.quote).join('\n') || '(no rows)', 'auto')
+        const r = await saveRecords(ctx, { sourceKey: 'udyam', sourceName: udyam.name, kind: udyam.kind, url: c.url, method: 'auto', snapshotId: page.snapshotId, state: plan.state, records })
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: c.url, summary: `Udyam ${i.code} in ${d}: ${total} rows, ${personNames} left out because they are only a person's name. ${r.added} new, ${r.merged} already known` })
+        return progress(r, { left_out_person_names: personNames })
+      },
+    }),
+    tool({
+      name: 'done',
+      description: 'Ends the search. Say in 2 or 3 short sentences what was found and what is missing.',
+      input: z.object({ note: z.string() }),
+      run: async (i) => {
+        const open = plan.sources.filter((s) => !used.has(s.key))
+        const total = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
+        if (open.length && total < POLICY.scout.targetBusinesses && !saidDone) {
+          saidDone = true
+          throw new Error(`Not yet: ${open.map((s) => s.key).join(', ')} ${open.length > 1 ? 'were' : 'was'} not tried and only ${total} businesses are found. Try them, or call done again if that makes no sense.`)
+        }
+        note = i.note
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'finishes', summary: `${total} businesses found in the area. ${i.note}` })
+        return 'ok'
+      },
+    }),
+  ]
+
+  const finished = await runAgent(ctx, {
+    agent: 'scout', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 2000, maxTurns: POLICY.scout.maxAgentTurns, doneTool: 'done',
+    system: SCOUT, tools,
+    user: `Goal area: ${plan.districts.join(' and ')}, ${plan.state}
+Target: at least ${POLICY.scout.targetBusinesses} businesses in the area
+Words for the register: ${plan.searchWords.join(', ')}
+Sources in the plan:
+${plan.sources.map((s) => `- ${s.key} (${s.access === 'auto' ? (sourceByKey(s.key)!.type === 'pdf' ? 'use read_list' : 'use search_register, then open_register') : 'use use_hand_lookup, once per district'}): ${s.why}`).join('\n')}`,
+  })
+
+  // The model is allowed to be sloppy, the program is not: planned sources that were skipped are read now
+  for (const s of plan.sources.filter((p) => !used.has(p.key))) {
+    const src = sourceByKey(s.key)!
+    try {
+      if (src.type === 'pdf') await tools[0]!.run({ source: s.key } as never)
+      else if (src.access === 'hand') for (const d of plan.districts) await tools[1]!.run({ source: s.key, district: d } as never)
+    } catch { /* already in the log */ }
+  }
+  const inArea = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
+  if (!finished) await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'finishes', status: 'warn', summary: `Stopped after ${POLICY.scout.maxAgentTurns} turns with ${inArea} businesses in the area.` })
+  return { inArea, note }
+}

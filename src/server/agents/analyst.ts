@@ -1,0 +1,195 @@
+import { z } from 'zod'
+import { ANALYST } from '../../../prompts/analyst.ts'
+import { similarity, websiteFromEmail } from '../../core/match.ts'
+import { POLICY } from '../../shared/policy.ts'
+import type { AnalystFindings, Evidence } from '../../shared/types.ts'
+import { json } from '../db.ts'
+import { inParallel, runAgent, tool, type Ctx } from '../llm.ts'
+import { logStep } from '../log.ts'
+import { businessesInArea, chooseLeads, deactivatedInfo, evidenceOf, mergeBusinesses, rescore, saveEvidence } from '../store.ts'
+import { hostOf, NotAllowed, SourceDown, type NetOptions } from '../tools/fetch.ts'
+import { searchIsOff, searchWeb } from '../tools/search.ts'
+import type { Plan } from './planner.ts'
+import { readWebsite, type SiteReport } from './reader.ts'
+
+const last4 = (p: string) => '…' + p.slice(-4)
+
+/** What the AI gets to see about a business. Phones are shortened: it has to compare them, not know them. */
+function entryLine(e: Evidence): string {
+  const d = e.data
+  const facts = [
+    `name "${d.name}"`,
+    d.address && `address "${d.address}"`,
+    d.district && (e.kind === 'portal' ? `works in ${d.district}` : `district ${d.district}`),
+    d.installs != null && `${d.installs} installations there`,
+    d.rating != null && `rating ${d.rating} from ${d.ratingCount ?? 0} ratings`,
+    d.phones.length && `phone ${d.phones.map(last4).join(', ')}`,
+    d.emails.length && `email ${d.emails.map((m) => m.replace(/^(.{2}).*@/, '$1…@')).join(', ')}`,
+  ].filter(Boolean)
+  return `#${e.id} ${e.sourceName}${e.method === 'hand' ? ' (looked up by hand)' : ''}: ${facts.join('; ')}`
+}
+
+const Finish = z.object({
+  addressAgreement: z.enum(['same', 'different', 'only_one', 'unclear']),
+  addressReason: z.string().describe('One short sentence that names the two addresses'),
+  website: z.object({ url: z.string(), status: z.enum(['belongs', 'other_business', 'unclear', 'down']), reason: z.string() }).nullable(),
+  lookalikes: z.array(z.object({ id: z.number().int(), same: z.enum(['yes', 'no', 'unclear']), reason: z.string() })),
+  summary: z.string(),
+  openQuestions: z.array(z.string()).describe('0 to 2 things a person could still check'),
+})
+
+const numbersIn = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replaceAll(',', '').replace(/\.0+$/, ''))
+
+export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: NetOptions = {}): Promise<void> {
+  const runId = ctx.runId!
+  const b = await ctx.db.one<{ id: number; name: string; phones: string[]; emails: string[]; website: string | null; looks_like: number[] }>(
+    'SELECT id, name, phones, emails, website, looks_like FROM businesses WHERE id = $1', [businessId])
+  if (!b) return // was joined into another record in the meantime
+  let evidence = await evidenceOf(ctx.db, b.id)
+  const off = await deactivatedInfo(ctx.db, plan.state, b)
+  const installs = evidence.filter((e) => e.kind === 'portal' && plan.districts.includes(e.data.district ?? '')).map((e) => e.data.installs ?? 0)
+  const others: { id: number; name: string; lines: string[] }[] = []
+  for (const id of b.looks_like.slice(0, 4)) {
+    const o = await ctx.db.one<{ name: string }>('SELECT name FROM businesses WHERE id = $1', [id])
+    if (o) others.push({ id, name: o.name, lines: (await evidenceOf(ctx.db, id)).map(entryLine) })
+  }
+  const domain = b.website ?? b.emails.map(websiteFromEmail).find(Boolean) ?? null
+
+  const file = [
+    `Business: ${b.name}`,
+    `Goal area: ${plan.districts.join(' and ')}, ${plan.state}`,
+    'Entries:',
+    ...evidence.map(entryLine),
+    installs.length > 1 ? `Installations in the area together: ${installs.reduce((x, y) => x + y, 0)}` : '',
+    off.hit ? `It is on the portal's list of deactivated vendors: ${off.hit.reason}, ${off.hit.date}.` : off.checked ? 'It is not on the portal\'s list of deactivated vendors.' : '',
+    domain ? `Possible website, from its email address: ${domain}` : 'No website is known. Its email address is a free one.',
+    ...others.map((o) => `Nearly the same name: record ${o.id} "${o.name}"\n  ${o.lines.join('\n  ')}`),
+  ].filter(Boolean).join('\n')
+
+  const sites = new Map<string, SiteReport>()
+  const failed = new Set<string>()
+  const allowedNumbers = new Set(numbersIn(file))
+
+  const tools = [
+    tool({
+      name: 'open_website',
+      description: 'Opens a company website and returns who it says it is, compared with what we know about this business.',
+      input: z.object({ url: z.string() }),
+      run: async ({ url }) => {
+        try {
+          const s = await readWebsite(ctx, url, plan.state, net)
+          sites.set(hostOf(s.url), s)
+          const r = s.record
+          const out = {
+            company_name_on_site: r.name, name_similarity: Number(similarity(r.name, b.name).toFixed(2)),
+            same_phone: r.phones.some((p) => b.phones.includes(p)), same_email: r.emails.some((e) => b.emails.includes(e)),
+            address_on_site: r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
+          }
+          numbersIn(JSON.stringify(out)).forEach((n) => allowedNumbers.add(n))
+          return out
+        } catch (e) {
+          if (e instanceof SourceDown || e instanceof NotAllowed) {
+            failed.add(hostOf(/^https?:/.test(url) ? url : 'https://' + url))
+            return { could_not_open: e.message }
+          }
+          throw e
+        }
+      },
+    }),
+    ...(searchIsOff(ctx) ? [] : [tool({
+      name: 'search_web',
+      description: 'Searches the web, for example for the company website. Returns page titles and addresses. Use it when no website is known.',
+      input: z.object({ query: z.string() }),
+      run: async ({ query }) => ({ results: await searchWeb(ctx, query) }),
+    })]),
+    tool({
+      name: 'finish',
+      description: 'Saves your findings and ends the check.',
+      input: Finish,
+      run: async (f) => {
+        const wrong: string[] = []
+        const withAddress = new Set(evidence.filter((e) => e.data.address).map((e) => e.sourceKey))
+        const site = f.website ? sites.get(hostOf(/^https?:/.test(f.website.url) ? f.website.url : 'https://' + f.website.url)) : undefined
+        if (site?.record.address) withAddress.add('website')
+        if (withAddress.size < 2 && f.addressAgreement !== 'only_one') wrong.push(`Only ${withAddress.size} source gives an address, so addressAgreement must be "only_one".`)
+        if (withAddress.size >= 2 && f.addressAgreement === 'only_one') wrong.push(`${withAddress.size} sources give an address. Compare them.`)
+        if (f.website && !site && !failed.has(hostOf(/^https?:/.test(f.website.url) ? f.website.url : 'https://' + f.website.url))) wrong.push('You judged a website that you did not open.')
+        if (f.website?.status === 'belongs' && site) {
+          const r = site.record
+          const shared = r.phones.some((p) => b.phones.includes(p)) || r.emails.some((e) => b.emails.includes(e)) || b.emails.some((e) => websiteFromEmail(e) === hostOf(site.url))
+          if (!shared && similarity(r.name, b.name) < 0.6) wrong.push('The website shows another name and no shared phone or email, so "belongs" is not supported.')
+        }
+        if (f.website?.status === 'belongs' && !site) wrong.push('A website that could not be opened cannot be "belongs". Use "down".')
+        for (const l of f.lookalikes) if (!others.some((o) => o.id === l.id)) wrong.push(`Record ${l.id} is not in the list of lookalikes.`)
+        for (const o of others) if (!f.lookalikes.some((l) => l.id === o.id)) wrong.push(`Say something about record ${o.id}.`)
+        const invented = numbersIn(f.summary).filter((n) => !allowedNumbers.has(n))
+        if (invented.length) wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}.`)
+        if (/\b(fraud|fake|scam|cheat)/i.test(f.summary + f.addressReason)) wrong.push('Do not accuse anyone. Describe the mismatch.')
+        if (wrong.length) throw new Error(wrong.join(' '))
+
+        const findings: AnalystFindings = { ...f, lookalikes: f.lookalikes.map((l) => ({ ...l, name: others.find((o) => o.id === l.id)!.name })) }
+        if (site && f.website) {
+          await saveEvidence(ctx.db, b.id, { sourceKey: `web:${hostOf(site.url)}`, sourceName: 'Own website', kind: 'website', url: site.url, method: site.method, snapshotId: site.snapshotId }, site.record, 'ai')
+          if (f.website.status === 'belongs') await ctx.db.rows('UPDATE businesses SET website = $2 WHERE id = $1', [b.id, site.url])
+        }
+        for (const l of findings.lookalikes.filter((x) => x.same === 'yes')) {
+          if (await mergeBusinesses(ctx, b.id, l.id)) {
+            await logStep(ctx.db, runId, { agent: 'analyst', action: 'joins two records', summary: `"${l.name}" and "${b.name}" are one business: ${l.reason}` })
+          }
+        }
+        await ctx.db.rows(
+          `INSERT INTO leads (run_id, business_id, in_depth, findings) VALUES ($1, $2, true, $3::jsonb)
+           ON CONFLICT (run_id, business_id) DO UPDATE SET in_depth = true, findings = EXCLUDED.findings`, [runId, b.id, json(findings)])
+        return 'saved'
+      },
+    }),
+  ]
+
+  const ok = await runAgent(ctx, {
+    agent: 'analyst', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 2500, maxTurns: POLICY.analyst.maxTurnsPerBusiness, doneTool: 'finish',
+    system: ANALYST, user: file, tools,
+  })
+  evidence = await evidenceOf(ctx.db, b.id)
+  const r = await rescore(ctx.db, runId, plan, b.id)
+  await logStep(ctx.db, runId, {
+    agent: 'analyst', action: 'scores', status: ok ? 'ok' : 'warn',
+    summary: `${b.name}: ${r!.score}/100, ${r!.verdict.replaceAll('_', ' ')}, ${r!.sources} source${r!.sources === 1 ? '' : 's'}${ok ? '' : '. The AI did not finish its check, only the saved facts count'}`,
+    detail: { businessId: b.id, parts: r!.parts.map((p) => `${p.label} ${p.points}/${p.max}: ${p.why}`), flags: r!.flags.map((f) => f.text) },
+  })
+}
+
+/** Scores everyone from saved facts first, then checks the most promising ones in depth. */
+export async function analyse(ctx: Ctx, plan: Plan, net: NetOptions = {}) {
+  const runId = ctx.runId!
+  const all = await businessesInArea(ctx.db, plan.state, plan.districts)
+  for (const b of all) await rescore(ctx.db, runId, plan, b.id)
+
+  const A = POLICY.analyst
+  const want = Math.min(A.maxInDepth, Math.max(A.minInDepth, plan.count + A.extraChecks))
+  const todo = await ctx.db.rows<{ business_id: number }>(
+    `SELECT business_id FROM leads WHERE run_id = $1 AND NOT in_depth ORDER BY (verdict = 'verified') DESC, score DESC, business_id LIMIT $2`,
+    [runId, Math.max(0, want - (await ctx.db.one<{ n: number }>('SELECT count(*)::int AS n FROM leads WHERE run_id = $1 AND in_depth', [runId]))!.n)])
+  await logStep(ctx.db, runId, { agent: 'analyst', action: 'starts', summary: `${all.length} businesses scored from saved facts. Checking the best ${todo.length} in depth.` })
+
+  await inParallel(todo.map((t) => t.business_id), ctx.ai.parallel, async (id) => {
+    try {
+      await analyseOne(ctx, plan, id, net)
+    } catch (e) {
+      if ((e as Error).name === 'BudgetError') throw e
+      await logStep(ctx.db, runId, { agent: 'analyst', action: 'scores', status: 'error', summary: `Business ${id} could not be checked in depth: ${(e as Error).message.slice(0, 300)}` })
+    }
+  })
+  // A record that was joined into another one changes both, so everyone is scored once more
+  await ctx.db.rows('DELETE FROM leads WHERE run_id = $1 AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = business_id)', [runId])
+  for (const b of await businessesInArea(ctx.db, plan.state, plan.districts)) await rescore(ctx.db, runId, plan, b.id)
+
+  const chosen = await chooseLeads(ctx.db, runId, plan.count)
+  const counts = await ctx.db.rows<{ verdict: string; n: number }>('SELECT verdict, count(*)::int AS n FROM leads WHERE run_id = $1 GROUP BY verdict', [runId])
+  const n = (v: string) => counts.find((c) => c.verdict === v)?.n ?? 0
+  await logStep(ctx.db, runId, {
+    agent: 'analyst', action: 'finishes', status: chosen < plan.count ? 'warn' : 'ok',
+    summary: `${chosen} of ${plan.count} wanted businesses are verified and picked. In total: ${n('verified')} verified, ${n('needs_review')} need a person, ${n('not_enough_evidence')} without enough evidence.`,
+  })
+  return chosen
+}
+
