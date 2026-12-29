@@ -75,6 +75,8 @@ function looksAlike(a: string, b: string): boolean {
 /** Indian numbers to 10 digits. Landlines keep their area code. Returns null when it is not a number. */
 export function cleanPhone(raw: string): string | null {
   let d = raw.replace(/\D/g, '')
+  // "+47…" is in another country. Website templates leave such numbers behind.
+  if (/^\D*\+/.test(raw) && !d.startsWith('91') && !/^[6-9]\d{9}$/.test(d)) return null
   if (d.length === 12 && d.startsWith('91')) d = d.slice(2)
   if (d.length === 11 && d.startsWith('0')) d = d.slice(1)
   if (d.length !== 10) return null
@@ -93,12 +95,16 @@ export function cleanEmail(raw: string): string | null {
   return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) ? e : null
 }
 
+/** Website templates come with these. Two firms with 9876543210 on their site do not share a phone. */
+export const isPlaceholder = (contact: string) =>
+  /^(?:9876543210|1234567890|0123456789)$/.test(contact) || /@(?:example|domain|yourdomain|yourcompany|yourwebsite|mysite)\.[a-z.]+$/.test(contact)
+
 const FREE_MAIL = new Set([
   'gmail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.in', 'rediffmail.com', 'hotmail.com', 'outlook.com', 'live.com',
   'icloud.com', 'zoho.com', 'protonmail.com', 'ymail.com', 'aol.com', 'msn.com',
 ])
 
-/** info@naturalenergies.in tells us where the company website should be. A Gmail address does not. */
+/** info@hillpeak.in tells us where the company website should be. A Gmail address does not. */
 export function websiteFromEmail(email: string): string | null {
   const domain = email.split('@')[1]
   return domain && !FREE_MAIL.has(domain) ? domain : null

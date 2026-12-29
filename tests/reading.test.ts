@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { chunksOf, readList, readWebsite } from '../src/server/agents/reader.ts'
+import { chunksOf, pageWords, quoteFor, readList, readWebsite } from '../src/server/agents/reader.ts'
 import type { Db } from '../src/server/db.ts'
 import { sourceByKey } from '../src/server/sources.ts'
 import { runAgent, tool } from '../src/server/llm.ts'
@@ -17,6 +17,18 @@ const pins = { 'https://api.postalpincode.in/': JSON.stringify([{ Status: 'Succe
 let db: Db
 beforeEach(async () => { db = await newDb() })
 const steps = async () => (await db.rows<{ summary: string; status: string; action: string }>('SELECT summary, status, action FROM steps ORDER BY id'))
+
+describe('the words of a website', () => {
+  it('are what a visitor sees, not what the website template left behind a link', () => {
+    const { text } = pageWords(`<title>Hillpeak</title><body><a href="tel:+4733378901">+91 90000 00001</a><a href="mailto:someone@template.in">info@hillpeak.in</a>
+      <a href="tel:+919000000002">Call us</a><a href="mailto:sales%40hillpeak.in?subject=Hello">Write to us</a><a href="tel:+4733378902"><i></i></a><a href="mailto:%E0%A4%A">Mail</a></body>`)
+    expect(text).toContain('+91 90000 00001')
+    expect(text).toContain('info@hillpeak.in')
+    expect(text).toContain('+919000000002')
+    expect(text).toContain('sales@hillpeak.in')
+    expect(text).not.toMatch(/33378901|33378902|someone@/)
+  })
+})
 
 describe('reading a list', () => {
   const good = { name: 'Hillpeak Energies', address: '1-2-3 Lake Road, Hanumakonda 506001', phones: ['90000 00001'], emails: ['info@hill ~ peak.in'] }
@@ -40,6 +52,14 @@ describe('reading a list', () => {
     const ctx = { db, ai, runId: null }
     const records = await readList(ctx, list, await readPage(ctx, list.key, list.url, net), 'TELANGANA', net)
     expect(records.map((r) => r.name)).toEqual(['Hillpeak Energies', 'Lotus Bay Solar'])
+  })
+
+  it('the proof goes on to the lines where the phone and the address stand', () => {
+    const page = ['49 | STATE | Hillpeak Traders | 8000000000', '50 | STATE | M/s. Lotus Bay Solar, a firm with a rather long name on its first line | 1 to 10 kW', '4-5 Fort Street, | 9000000002', 'Warangal 506002', '51 | STATE | Next Firm | 9000000003'].join('\n')
+    const quote = quoteFor({ name: 'M/s. Lotus Bay Solar', phones: ['9000000002'], emails: [], pin: '506002' }, page)
+    expect(quote).toMatch(/^50 .* 4-5 Fort Street, \| 9000000002 \/ Warangal 506002$/)
+    // Nothing more is taken when the first line shows everything
+    expect(quoteFor({ name: 'M/s. Lotus Bay Solar', phones: [], emails: [], pin: null }, page)).toMatch(/^50 .* kW$/)
   })
 
   it('a page that gives orders is only data: fenced, no tools, and a warning in the log', async () => {

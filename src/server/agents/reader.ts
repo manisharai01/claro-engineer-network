@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio'
 import { z } from 'zod'
 import { READ_LIST, READ_WEBSITE } from '../../../prompts/reader.ts'
 import { fence, findOrders, groundRecord } from '../../core/guard.ts'
-import { cleanEmail, cleanPhone, nameTokens } from '../../core/match.ts'
+import { cleanEmail, cleanPhone, isPlaceholder, nameTokens } from '../../core/match.ts'
 import type { FoundBusiness } from '../../shared/types.ts'
 import { json } from '../db.ts'
 import { askJson, inParallel, type Ctx } from '../llm.ts'
@@ -14,7 +14,7 @@ import { CELL_BREAK } from '../tools/pdf.ts'
 
 /** Turns raw page text into clean records. Everything the AI returns is checked against the page. */
 
-const VERSION = 'list-2'
+const VERSION = 'list-3'
 
 const ListAnswer = z.object({
   businesses: z.array(z.object({
@@ -39,8 +39,8 @@ export function chunksOf(text: string, max = 7000): string[] {
 
 const flat = (s: string) => s.replaceAll(CELL_BREAK, ' ').replace(/\s+/g, ' ').trim()
 
-/** The line of the page that supports a record. Picked by code, so it is a real quote. */
-export function quoteFor(name: string, text: string): string {
+/** The lines of the page that support a record. Picked by code, so it is a real quote. */
+export function quoteFor({ name, phones, emails, pin }: Pick<FoundBusiness, 'name' | 'phones' | 'emails' | 'pin'>, text: string): string {
   const words = nameTokens(name)
   const lines = text.split('\n')
   let best = 0
@@ -51,9 +51,16 @@ export function quoteFor(name: string, text: string): string {
     if (hits > best) { best = hits; at = i }
   })
   if (at < 0) return ''
-  const line = flat(lines[at]!)
+  // A row of a list can run over a few lines. It ends where all facts of the record are shown.
+  const shown = (t: string) => {
+    const digits = t.replace(/\D/g, '')
+    const letters = t.toLowerCase().replace(/[\s/]+/g, '')
+    return [...phones, pin ?? ''].filter((x) => x && digits.includes(x)).length + emails.filter((e) => letters.includes(e)).length
+  }
+  const rows = [1, 2, 3, 4].map((n) => flat(lines.slice(at, at + n).join(' / ')))
+  const row = rows.find((r) => r.length >= 90 && shown(r) === shown(rows[3]!)) ?? rows[3]!
   // The lists name a contact person. We look for businesses, so that part is not kept.
-  return (line.length < 90 ? flat(lines.slice(at, at + 4).join(' / ')) : line).replace(/(?:cont(?:act)?\.?\s*person)[^|/]*/gi, '… ').slice(0, 420).trim()
+  return row.replace(/(?:cont(?:act)?\.?\s*person)[^|/]*/gi, '… ').slice(0, 420).trim()
 }
 
 /** Some lists let the name run into the address: "KK ENTERPRISESH.NO 4-5-6" */
@@ -63,8 +70,8 @@ function clean(rec: { name: string; address: string | null; phones: string[]; em
   const address = rec.address ? flat(rec.address).replace(/^[,\s]+|[,\s]+$/g, '') || null : null
   return {
     name: flat(rec.name).replace(NAME_ENDS, '').replace(/[,.:;\s-]+$/, ''),
-    phones: [...new Set(rec.phones.flatMap((p) => p.split(/[\/,&]/)).map(cleanPhone).filter((p): p is string => !!p))],
-    emails: [...new Set(rec.emails.flatMap((e) => e.replaceAll(CELL_BREAK, '').split(/[,;&]|\s+(?=\S+@)/)).map(cleanEmail).filter((e): e is string => !!e))],
+    phones: [...new Set(rec.phones.flatMap((p) => p.split(/[\/,&]/)).map(cleanPhone).filter((p): p is string => !!p && !isPlaceholder(p)))],
+    emails: [...new Set(rec.emails.flatMap((e) => e.replaceAll(CELL_BREAK, '').split(/[,;&]|\s+(?=\S+@)/)).map(cleanEmail).filter((e): e is string => !!e && !isPlaceholder(e)))],
     address, pin: pinOf(address), district: null, website: null, quote: '',
   }
 }
@@ -98,7 +105,7 @@ export async function readList(ctx: Ctx, source: Source, page: Page, state: stri
         const g = groundRecord(clean(b), plain)
         if (!g.ok) { made_up++; continue }
         if (g.dropped.length) trimmed++
-        found[i]!.push({ ...g.record, quote: quoteFor(g.record.name, part) })
+        found[i]!.push({ ...g.record, quote: quoteFor(g.record, part) })
       }
     } catch (e) {
       if ((e as Error).name === 'BudgetError') throw e
@@ -140,12 +147,19 @@ export interface SiteReport {
   services: string[]
 }
 
-/** The words of a web page, without menus of scripts and styles. Links to phone and mail count as text. */
+const decoded = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
+
+/**
+ * The words of a web page, without scripts and styles. What a visitor sees counts: a "Call us" link gives its
+ * number, but when a number is written on the page, the link behind it is not used. It often still has the
+ * number of the website template.
+ */
 export function pageWords(html: string): { text: string; links: { href: string; label: string }[]; title: string } {
   const $ = cheerio.load(html)
   $('script,style,noscript,svg,iframe').remove()
   const links = $('a[href]').toArray().map((a) => ({ href: $(a).attr('href')!, label: $(a).text().replace(/\s+/g, ' ').trim() }))
-  const extra = links.filter((l) => /^(tel|mailto):/i.test(l.href)).map((l) => decodeURIComponent(l.href.replace(/^(tel|mailto):/i, '').split('?')[0]!))
+  const unseen = links.filter((l) => (/^tel:/i.test(l.href) ? l.label.replace(/\D/g, '').length < 10 : /^mailto:/i.test(l.href) && !l.label.includes('@')))
+  const extra = unseen.map((l) => decoded(l.href.replace(/^(tel|mailto):/i, '').split('?')[0]!)).filter((x) => x.includes('@') || cleanPhone(x))
   $('br,p,div,li,tr,h1,h2,h3,h4,h5,section,footer,header').append('\n')
   const text = $('body').text().replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim()
   return { text: [$('title').text().trim(), text, ...new Set(extra)].join('\n'), links, title: $('title').text().trim() }

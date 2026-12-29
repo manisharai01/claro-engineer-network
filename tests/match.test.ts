@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanEmail, cleanPhone, findMatch, isWeakName, looksLikePersonName, nameKey, similarity, websiteFromEmail, type Known } from '../src/core/match.ts'
+import { cleanEmail, cleanPhone, findMatch, isPlaceholder, isWeakName, looksLikePersonName, nameKey, similarity, websiteFromEmail, type Known } from '../src/core/match.ts'
 
 const known = (id: number, name: string, over: Partial<Known> = {}): Known => ({ id, name, phones: [], emails: [], home: 'WARANGAL', pin: null, ...over })
 const found = (name: string, over: Partial<Known> = {}) => ({ name, phones: [], emails: [], home: 'WARANGAL', pin: null, ...over })
@@ -60,11 +60,19 @@ describe('matching records', () => {
     expect(cleanPhone('0870-2000001')).toBe('8702000001')
     expect(cleanPhone('506002')).toBeNull()
     expect(cleanPhone('9999999999')).toBeNull()
+    expect(cleanPhone('+9000000001')).toBe('9000000001')
+    expect(cleanPhone('+47 333 78 901')).toBeNull()
+    expect(cleanPhone('+4733378901')).toBeNull()
   })
 
   it('reads masked emails and finds the company website from them', () => {
     expect(cleanEmail('info[at]hillpeak[dot]in')).toBe('info@hillpeak.in')
     expect(cleanEmail('not an email')).toBeNull()
+  })
+
+  it('knows the contacts that website templates come with', () => {
+    expect(['9876543210', 'someone@example.com', 'info@yourdomain.co.in'].filter(isPlaceholder)).toHaveLength(3)
+    expect(['9000000001', 'info@hillpeak.in', 'sales@example-solar.in'].filter(isPlaceholder)).toEqual([])
     expect(websiteFromEmail('info@hillpeak.in')).toBe('hillpeak.in')
     expect(websiteFromEmail('someone@gmail.com')).toBeNull()
   })
