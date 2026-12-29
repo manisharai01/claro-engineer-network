@@ -8,7 +8,7 @@ import { leadFacts } from '../src/server/store.ts'
 import { groupsOf } from '../src/server/agents/campaign.ts'
 import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
 import { ANALYST } from '../prompts/analyst.ts'
-import { fakeAi, newDb, systemOf, userOf, type Script } from './helpers/fakes.ts'
+import { fakeAi, newDb, silent, systemOf, userOf, type Script } from './helpers/fakes.ts'
 import { addLookup, campaignCall, PLAN, portalText, SMALL, town, townAi, VENDORS } from './helpers/town.ts'
 
 let db: Db
@@ -142,11 +142,49 @@ describe('when things go wrong', () => {
     expect((await log()).some((s) => s.status === 'error' && s.summary.includes('could not be opened'))).toBe(true)
   })
 
+  it('asks a silent site once, not again and again, and tells a person', async () => {
+    await addLookup(db)
+    const lists = { ...PLAN, sources: ['pmsuryaghar', 'tgredco_2023', 'tgnpdcl_2020'].map((key) => ({ key, why: 'x' })) }
+    const again = [{ name: 'read_list', input: { source: 'tgnpdcl_2020' } }]
+    // An AI that does not give up, and then wants to finish
+    const scout: Script = (_, turn) => ({ calls: [again, again, [{ name: 'read_list', input: { source: 'tgredco_2023' } }], again][turn - 1] ?? [{ name: 'done', input: { note: 'Read what was there.' } }] })
+    const net = town({ 'https://tgnpdcl.com/': silent })
+    await work({ db, ai: townAi({ plan: lists, scout }), net }, await createRun(db, goal, 'Test'))
+    expect(net.opened.filter((u) => u.startsWith('https://tgnpdcl.com/'))).toHaveLength(2) // one try and one more, inside the same call
+    const steps = await log()
+    expect(steps.filter((s) => s.action === 'needs a person' && /does not answer/.test(s.summary)).map((s) => s.summary)).toEqual(['TGNPDCL empanelled vendors 2020-21 does not answer our server. The goal goes on without it. A person can add the PDF on the Lookups page and start the goal again.'])
+    expect(steps.filter((s) => /Not yet: tgnpdcl/.test(s.summary))).toEqual([])
+    expect((await db.one<{ n: number }>('SELECT count(*)::int AS n FROM leads WHERE chosen'))!.n).toBe(8)
+  })
+
+  it('gives the slow register a second chance, but not more', async () => {
+    await addLookup(db)
+    let calls = 0
+    const net = town({ 'https://udyamregistration.gov.in/': () => { calls++; return silent() } })
+    const plan = { ...PLAN, sources: ['pmsuryaghar', 'tgredco_2023', 'udyam'].map((key) => ({ key, why: 'x' })) }
+    const search = [1, 2, 3, 4].map(() => ({ name: 'search_register', input: { district: 'Hanumakonda', word: 'solar' } }))
+    const scout: Script = (_, turn) => ({ calls: turn === 1 ? search : [{ name: 'done', input: { note: 'The register was silent.' } }] })
+    await work({ db, ai: townAi({ plan, scout }), net }, await createRun(db, goal, 'Test'))
+    expect(calls).toBe(4) // two calls with two tries each
+    expect((await log()).filter((s) => s.action === 'needs a person' && /does not answer/.test(s.summary))).toHaveLength(1)
+    expect((await run(1)).status).toBe('ready')
+  })
+
+  it('waits a moment when the register is busy', async () => {
+    await addLookup(db)
+    let asked = 0
+    const net = town({ 'https://udyamregistration.gov.in/robots.txt': () => (++asked < 3 ? 503 : 404) })
+    await work({ db, ai: townAi(), net }, await createRun(db, goal, 'Test'))
+    expect((await log()).filter((s) => /Udyam could not be read/.test(s.summary))).toEqual([])
+    expect(await db.rows(`SELECT 1 FROM evidence WHERE source_key = 'udyam'`)).not.toHaveLength(0)
+  })
+
   it('a missing hand lookup is noted for a person and the run goes on', async () => {
     const id = await createRun(db, goal, 'Test')
     await work({ db, ai: townAi(), net: town() }, id)
     expect((await run(id)).stage).toBe('done')
-    expect((await log()).some((s) => s.action === 'needs a person' && s.summary.includes('PM Surya Ghar vendor list'))).toBe(true)
+    expect((await log()).some((s) => s.action === 'needs a person' && /PM Surya Ghar vendor list.*no firm can reach "verified"/.test(s.summary))).toBe(true)
+    expect(await db.rows(`SELECT 1 FROM leads WHERE verdict = 'verified'`)).toHaveLength(0)
   })
 
   it('refuses a goal that is not about solar businesses in the four states', async () => {

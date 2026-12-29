@@ -61,8 +61,8 @@ class Session {
       } catch (e) {
         if (e instanceof NotAllowed) throw e
         last = reasonOf(e)
-        // This register is slow at times, so a silent answer gets a second try
-        if (e instanceof SourceDown && (last !== NO_ANSWER || attempt)) break
+        // This register is slow at times, so silence gets a second try. "The site answered 503" often passes after a moment.
+        if (last === NO_ANSWER ? attempt : e instanceof SourceDown && !last.startsWith('the site answered')) break
       }
     }
     throw new SourceDown(`Udyam could not be read: ${last}`)

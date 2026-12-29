@@ -6,7 +6,7 @@ import { runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { sourceByKey, type Source } from '../sources.ts'
 import { businessesInArea, saveRecords, type SaveReport } from '../store.ts'
-import { assertRobots, keep, politeFetch, readPage, type NetOptions } from '../tools/fetch.ts'
+import { assertRobots, keep, NO_ANSWER, politeFetch, readPage, type NetOptions } from '../tools/fetch.ts'
 import { parsePortalList } from '../../core/portal.ts'
 import { parseRegisterPage, searchRegister, type RegisterCode } from '../tools/udyam.ts'
 import type { Plan } from './planner.ts'
@@ -22,7 +22,22 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
   const jobs = plan.sources.flatMap((p) => plan.districts.map((d) => ({ source: sourceByKey(p.key)!, district: d })))
     .map((j) => ({ ...j, name: jobName(j.source, j.district) })).filter((j, i, all) => all.findIndex((x) => x.name === j.name) === i)
   const used = new Set<string>()
-  const skipped = () => jobs.filter((j) => !used.has(j.name))
+  // A silent site costs about 20 seconds for every try. A list gets one, the register is slow at times and gets two.
+  const silent = new Map<string, number>()
+  const givenUp = (s: Source) => (silent.get(s.key) ?? 0) >= (s.type === 'register' ? 2 : 1)
+  const ask = async <T>(s: Source, job: () => Promise<T>): Promise<T> => {
+    if (givenUp(s)) throw new Error(`${s.name} does not answer. Do not try it again in this goal, go on without it.`)
+    try {
+      return await job()
+    } catch (e) {
+      if ((e as Error).message.endsWith(NO_ANSWER)) {
+        silent.set(s.key, (silent.get(s.key) ?? 0) + 1)
+        if (givenUp(s)) await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} does not answer our server. The goal goes on without it.${s.type === 'pdf' ? ' A person can add the PDF on the Lookups page and start the goal again.' : ''}` })
+      }
+      throw e
+    }
+  }
+  const skipped = () => jobs.filter((j) => !used.has(j.name) && !givenUp(j.source))
   let note = ''
   let saidDone = false
 
@@ -50,7 +65,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
       run: async ({ source }) => {
         const s = planned(source, 'auto')
         if (s.type !== 'pdf') throw new Error('This source is a search page. Use search_register.')
-        const page = await readPage(ctx, s.key, s.url, net)
+        const page = await ask(s, () => readPage(ctx, s.key, s.url, net))
         const records = await readList(ctx, s, page, plan.state, net)
         used.add(jobName(s, ''))
         const r = await saveRecords(ctx, { sourceKey: s.key, sourceName: s.name, kind: s.kind, url: page.url, method: page.method, snapshotId: page.snapshotId, state: plan.state, records })
@@ -71,7 +86,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const snap = await ctx.db.one<{ id: number; content: string; fetched_at: Date; added_by: string }>(
           'SELECT id, content, fetched_at, added_by FROM snapshots WHERE source_key = $1 AND label LIKE $2 ORDER BY fetched_at DESC, id DESC LIMIT 1', [s.key, label])
         if (!snap) {
-          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name} has not been looked up for ${placeName(d)} yet. The site does not let programs in. Add it on the Lookups page to get better scores.` })
+          await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'needs a person', status: 'warn', url: s.url, summary: `${s.name}: not looked up for ${placeName(d)} yet. The site does not let programs in. ${s.type === 'portal' ? 'Only this list shows finished installations, so without it no firm can reach "verified". ' : ''}A person can add it on the Lookups page and start the goal again.` })
           return { missing: true, note: 'Nobody has looked this up yet. A person was asked to do it. Go on without it.' }
         }
         const day = new Date(snap.fetched_at).toISOString().slice(0, 10)
@@ -93,7 +108,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const s = planned('udyam', 'auto')
         const d = district(i.district)
         const t0 = Date.now()
-        const all = await searchRegister(plan.state, d, i.word, net)
+        const all = await ask(s, () => searchRegister(plan.state, d, i.word, net))
         const found = all.filter((c) => POLICY.scout.registerWork.test(c.what))
         for (const c of found) codes.set(`${d}:${c.code}`, { ...c, district: d })
         if (!found.length && i.word.trim().toLowerCase() === POLICY.scout.registerWord) used.add(jobName(s, d)) // there is nothing to open here
@@ -112,7 +127,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         if (!c) throw new Error('Search the register for this district first, then use a code from the result.')
         const udyam = sourceByKey('udyam')!
         await assertRobots(c.url, net)
-        const res = await politeFetch(c.url, {}, net)
+        const res = await ask(udyam, () => politeFetch(c.url, {}, net))
         if (!res.ok) throw new Error(`The register answered ${res.status}`)
         const { records, personNames, total } = parseRegisterPage(await res.text())
         records.forEach((r) => { r.district = d })
