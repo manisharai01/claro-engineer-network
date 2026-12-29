@@ -22,10 +22,10 @@ export default function Data({ admin }: { admin: boolean }) {
       {admin ? (
         <section className="card">
           <h2>Delete now</h2>
-          <Notice tone="warn">This removes all goals, businesses, evidence, campaigns, members and logs. It cannot be undone.</Notice>
+          <Notice tone="warn">This removes all goals, businesses, evidence, campaigns, members and logs. It cannot be undone. The accounts of the team stay.</Notice>
           <div className="decide"><label>Type DELETE to confirm<input value={word} onChange={(e) => setWord(e.target.value)} /></label><Button kind="danger" disabled={word !== 'DELETE'} run={async () => { await post('/data/delete', { word }); setWord(''); await reload() }}>Delete everything</Button></div>
         </section>
-      ) : <p className="muted">Only the admin can delete the data by hand.</p>}
+      ) : <p className="muted">Only an admin can delete the data by hand.</p>}
     </>
   )
 }

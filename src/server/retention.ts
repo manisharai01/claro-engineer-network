@@ -3,7 +3,8 @@ import { json, type Db } from './db.ts'
 
 /** Deletes everything that was collected, 30 days after the review. Runs every day and on a button. */
 
-const KEEP = ['settings']
+/** The accounts of the team are not collected data. */
+const KEEP = ['settings', 'users']
 
 export interface Retention { reviewDate: string | null; deleteOn: string | null; lastDeleted: string | null; counts: Record<string, number> }
 

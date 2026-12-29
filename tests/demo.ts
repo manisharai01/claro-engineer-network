@@ -12,7 +12,7 @@ import { addLookup, town, townAi } from './helpers/town.ts'
  */
 const db = await openLocalDb()
 await addLookup(db)
-const env = { ADMIN_PASSWORD: 'admin-demo', REVIEWER_PASSWORD: 'demo', ANTHROPIC_API_KEY: 'not-used' }
+const env = { ADMIN_PASSWORD: 'demo', REVIEWER_PASSWORD: 'demo', ANTHROPIC_API_KEY: 'not-used' }
 const app = new Hono()
 app.route('/', createApp({
   db, ai: { ...townAi(), monthLimit: 1 }, env,
@@ -21,4 +21,4 @@ app.route('/', createApp({
 app.use('/*', serveStatic({ root: './dist' }))
 app.get('/*', serveStatic({ path: './dist/index.html' }))
 const port = Number(process.env.PORT) || 3401
-serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => console.log(`Invented data on http://localhost:${port} (password: ${env.REVIEWER_PASSWORD})`))
+serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => console.log(`Invented data on http://localhost:${port} (login: admin or reviewer, password: ${env.ADMIN_PASSWORD})`))

@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
  */
 const base = (process.argv[2] ?? 'http://localhost:3400').replace(/\/$/, '')
 const password = process.env.ADMIN_PASSWORD
-if (!password) throw new Error('Please set ADMIN_PASSWORD in .env. It has to be the one the app uses.')
+if (!password) throw new Error('Please set ADMIN_PASSWORD in .env. It has to be the password of the account "admin".')
 
 const send = async (path: string, body: unknown, cookie = '') => {
   const r = await fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify(body) })
@@ -20,7 +20,8 @@ const send = async (path: string, body: unknown, cookie = '') => {
 
 const files = existsSync('lookups') ? readdirSync('lookups').filter((f) => /\.(txt|pdf)$/.test(f)) : []
 if (!files.length) throw new Error('There are no files in the lookups folder.')
-const { cookie } = await send('/login', { name: 'Import', password })
+// "name" is only for a hosted version from before the accounts
+const { cookie } = await send('/login', { login: 'admin', name: 'Import', password })
 for (const f of files) {
   const part = f.replace(/\.(txt|pdf)$/, '').split('__')
   const [source, state] = part

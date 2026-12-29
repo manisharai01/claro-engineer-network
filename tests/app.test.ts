@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/server/app.ts'
+import { hashPassword } from '../src/server/auth.ts'
 import type { Db } from '../src/server/db.ts'
 import { aiFromEnv } from '../src/server/llm.ts'
 import { maskText } from '../src/server/mask.ts'
@@ -13,8 +14,14 @@ let app: ReturnType<typeof createApp>
 let busy: Promise<void> = Promise.resolve()
 const env = { ADMIN_PASSWORD: 'admin-test', REVIEWER_PASSWORD: 'review-test', ANTHROPIC_API_KEY: 'x' }
 
+/** With a cheap hash: the real one is slow on purpose. */
+const account = async (login: string, role: string, password: string) =>
+  db.rows(`INSERT INTO users (login, name, role, password_hash, added_by) VALUES ($1, $2, $3, $4, 'test')`, [login, role === 'admin' ? 'Admin' : 'Mani', role, await hashPassword(password, { N: 2, r: 1, p: 1 })])
+
 beforeEach(async () => {
   db = await newDb()
+  await account('admin', 'admin', env.ADMIN_PASSWORD)
+  await account('reviewer', 'reviewer', env.REVIEWER_PASSWORD)
   app = createApp({ db, ai: townAi(), env, start: async (w) => { const d = { db, ai: townAi(), net: town() }; busy = w.kind === 'run' ? work(d, w.id) : workJob(d, w.id) } })
 })
 
@@ -27,31 +34,112 @@ const call = async (path: string, o: { body?: unknown; method?: string; cookie?:
   const text = await res.text()
   return { status: res.status, text, json: (() => { try { return JSON.parse(text) } catch { return null } })(), cookie: res.headers.get('set-cookie')?.split(';')[0] }
 }
-const loginAs = async (password: string) => (await call('/login', { body: { name: 'Mani', password } })).cookie!
+const loginAs = async (password: string, login = password === env.ADMIN_PASSWORD ? 'admin' : 'reviewer') => (await call('/login', { body: { login, password } })).cookie!
 
 describe('login', () => {
   it('nothing of the team can be read without a login', async () => {
-    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/policy']) expect((await call(p)).status, p).toBe(401)
-    for (const p of ['/runs', '/campaigns/1/approve', '/campaigns/1/reject', '/campaigns/1/testers', '/lookups', '/data/delete', '/checks/1']) expect((await call(p, { body: {} })).status, p).toBe(401)
+    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/policy', '/people']) expect((await call(p)).status, p).toBe(401)
+    for (const p of ['/runs', '/campaigns/1/approve', '/campaigns/1/reject', '/campaigns/1/testers', '/lookups', '/data/delete', '/checks/1', '/people', '/people/1/password', '/people/1/remove', '/me/name', '/me/password']) expect((await call(p, { body: {} })).status, p).toBe(401)
   })
   it('a changed cookie is refused', async () => {
     const cookie = await loginAs('review-test')
     expect((await call('/me', { cookie })).json).toMatchObject({ name: 'Mani', role: 'reviewer' })
     const [head, body] = cookie.split('=')
-    const forged = Buffer.from(JSON.stringify({ name: 'X', role: 'admin', until: 9e15 })).toString('base64url')
+    const forged = Buffer.from(JSON.stringify({ id: 1, no: 1, until: 9e15 })).toString('base64url')
     expect((await call('/me', { cookie: `${head}=${forged}.${body!.split('.')[1]}` })).status).toBe(401)
   })
   it('stops after eight wrong passwords', async () => {
-    for (let i = 0; i < 8; i++) expect((await call('/login', { body: { name: 'Mani', password: 'x' } })).status).toBe(401)
-    expect((await call('/login', { body: { name: 'Mani', password: 'review-test' } })).status).toBe(429)
+    for (let i = 0; i < 8; i++) expect((await call('/login', { body: { login: 'reviewer', password: 'x' } })).status).toBe(401)
+    expect((await call('/login', { body: { login: 'reviewer', password: 'review-test' } })).status).toBe(429)
   })
   it('takes no changes from other websites', async () => {
     const cookie = await loginAs('review-test')
     expect((await call('/runs', { cookie, body: { goal: 'Find 8 solar installers near Hanumakonda' }, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403)
   })
-  it('only the admin can delete the data', async () => {
-    expect((await call('/data/delete', { cookie: await loginAs('review-test'), body: { word: 'DELETE' } })).status).toBe(400)
-    expect((await call('/data/delete', { cookie: await loginAs('admin-test'), body: { word: 'DELETE' } })).status).toBe(200)
+  it('only an admin can delete the data, and the accounts stay', async () => {
+    expect((await call('/data/delete', { cookie: await loginAs('review-test'), body: { word: 'DELETE' } })).status).toBe(403)
+    const cookie = await loginAs('admin-test')
+    expect((await call('/data/delete', { cookie, body: { word: 'DELETE' } })).status).toBe(200)
+    expect((await call('/people', { cookie })).json).toHaveLength(2)
+  })
+})
+
+describe('accounts', () => {
+  it('makes the first two from the environment, once, and saves no password', async () => {
+    await db.rows('DELETE FROM users')
+    expect((await call('/login', { body: { login: ' Admin ', password: 'admin-test' } })).json).toMatchObject({ login: 'admin', name: 'Admin', role: 'admin' })
+    const saved = await db.rows<{ login: string; role: string; password_hash: string }>('SELECT * FROM users ORDER BY login')
+    expect(saved.map((u) => [u.login, u.role])).toEqual([['admin', 'admin'], ['reviewer', 'reviewer']])
+    expect(JSON.stringify(saved)).not.toMatch(/admin-test|review-test/)
+    expect(saved[0]!.password_hash).toMatch(/^scrypt:16384:8:5:[\w-]{22}:[\w-]{43}$/)
+    // From now on only the database counts
+    app = createApp({ db, ai: townAi(), env: { ADMIN_PASSWORD: 'another-one' }, start: async () => {} })
+    expect(await loginAs('another-one', 'admin')).toBeUndefined()
+    expect(await loginAs('admin-test')).toBeTruthy()
+    // The way back when the only admin password is lost
+    await db.rows(`DELETE FROM users WHERE login = 'admin'`)
+    expect(await loginAs('another-one', 'admin')).toBeTruthy()
+    expect(await loginAs('review-test')).toBeTruthy()
+  })
+  it('needs a password in the environment before anyone can log in', async () => {
+    await db.rows('DELETE FROM users')
+    app = createApp({ db, ai: townAi(), env: {}, start: async () => {} })
+    expect(await call('/login', { body: { login: 'admin', password: '' } })).toMatchObject({ status: 503, json: { error: 'No passwords are set up yet.' } })
+  })
+  it('does not tell which login names exist', async () => {
+    const tries = await Promise.all(['reviewer', 'somebody'].map((login) => call('/login', { body: { login, password: 'wrong' } })))
+    expect(tries.map((t) => [t.status, t.json.error])).toEqual(Array(2).fill([401, 'The login name or the password is not right.']))
+  })
+  it('an admin adds a person, who then works under their own name', async () => {
+    const admin = await loginAs('admin-test')
+    const add = (login: string, name = 'Hana Rao') => call('/people', { cookie: admin, body: { name, login, role: 'reviewer' } })
+    const { password } = (await add('Hana')).json
+    expect(password).toMatch(/^([a-z2-9]{5}-){3}[a-z2-9]{5}$/)
+    const hana = await loginAs(password, 'hana')
+    expect((await call('/me', { cookie: hana })).json).toMatchObject({ login: 'hana', name: 'Hana Rao', role: 'reviewer' })
+    await call('/lookups', { cookie: hana, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText(), day: '2026-12-20' } })
+    expect((await call('/lookups', { cookie: hana })).json.saved[0].added_by).toBe('Hana Rao')
+    expect((await add('hana', 'Hana Das')).json.error).toContain('taken')
+    expect((await add('hana2', 'hana  rao')).json.error).toContain('Somebody else')
+    expect((await add('two words', 'Two Words')).status).toBe(400)
+    expect((await call('/people', { cookie: admin })).text).not.toContain('scrypt')
+  })
+  it('a removed person is out at once, and nobody can remove their own account', async () => {
+    const admin = await loginAs('admin-test')
+    const reviewer = await loginAs('review-test')
+    const list = (await call('/people', { cookie: admin })).json as { id: number; login: string }[]
+    const remove = (login: string) => call(`/people/${list.find((p) => p.login === login)!.id}/remove`, { cookie: admin, body: {} })
+    expect((await call('/runs', { cookie: reviewer })).status).toBe(200)
+    expect((await remove('reviewer')).status).toBe(200)
+    expect((await call('/runs', { cookie: reviewer })).status).toBe(401)
+    expect(await loginAs('review-test')).toBeUndefined()
+    expect((await remove('admin')).json.error).toContain('own account')
+  })
+  it('a new password ends the other sessions', async () => {
+    const phone = await loginAs('review-test')
+    const laptop = await loginAs('review-test')
+    const change = (old: string, password: string) => call('/me/password', { cookie: laptop, body: { old, password } })
+    expect((await change('wrong', 'a much longer one')).json.error).toContain('old password')
+    expect((await change('review-test', 'short')).json.error).toContain('12 characters')
+    const now = (await change('review-test', 'a much longer one')).cookie!
+    expect((await call('/me', { cookie: now })).status).toBe(200)
+    expect((await call('/me', { cookie: phone })).status).toBe(401)
+    expect(await loginAs('review-test')).toBeUndefined()
+
+    const admin = await loginAs('admin-test')
+    const id = (await call('/me', { cookie: now })).json.id
+    const { password } = (await call(`/people/${id}/password`, { cookie: admin, body: {} })).json
+    expect((await call('/me', { cookie: now })).status).toBe(401)
+    expect(await loginAs(password, 'reviewer')).toBeTruthy()
+  })
+  it('a reviewer cannot manage people or take the name of another person', async () => {
+    const cookie = await loginAs('review-test')
+    for (const [path, body] of [['/people', undefined], ['/people', { name: 'Eve', login: 'eve', role: 'admin' }], ['/people/1/password', {}], ['/people/1/remove', {}]] as const) expect((await call(path, { cookie, body })).status, path).toBe(403)
+    expect((await call('/me/name', { cookie, body: { name: 'ADMIN' } })).status).toBe(409)
+    expect((await call('/me/name', { cookie, body: { name: ' Hammad ' } })).status).toBe(200)
+    expect((await call('/me/name', { cookie, body: { name: 'hammad' } })).status).toBe(200)
+    expect((await call('/me', { cookie })).json).toMatchObject({ login: 'reviewer', name: 'hammad' })
+    expect((await call('/people', { cookie: await loginAs('admin-test') })).json).toHaveLength(2)
   })
 })
 
@@ -74,7 +162,7 @@ describe('lookups', () => {
 })
 
 describe('AI spending', () => {
-  it('a monthly limit protects the free hosting, with an own key it is the one that is set', () => {
+  it('a monthly limit protects the free hosting, with your own key it is the one that is set', () => {
     const gateway = { ANTHROPIC_API_KEY: 'x', ANTHROPIC_BASE_URL: 'https://site.example/.netlify/ai/' }
     expect(aiFromEnv(gateway).monthLimit).toBe(1)
     expect(aiFromEnv({ ...gateway, AI_MONTH_LIMIT: '0.5' }).monthLimit).toBe(0.5)

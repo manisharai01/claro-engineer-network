@@ -1,6 +1,7 @@
 import type { AnalystFindings, CampaignText, Messages, OfferLine, ScoreResult, Verdict } from '../shared/types.ts'
 
-export interface Me { name: string; role: 'admin' | 'reviewer'; ai: 'ready' | 'local' | 'missing'; models: { smart: string; fast: string } }
+export interface Person { id: number; login: string; name: string; role: 'admin' | 'reviewer'; added_by: string; created_at: string; last_login: string | null }
+export interface Me { id: number; login: string; name: string; role: 'admin' | 'reviewer'; ai: 'ready' | 'local' | 'missing'; models: { smart: string; fast: string } }
 export type Status = 'queued' | 'running' | 'ready' | 'failed' | 'refused'
 export type Stage = 'plan' | 'scout' | 'analyse' | 'campaign' | 'done'
 

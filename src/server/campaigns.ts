@@ -16,8 +16,8 @@ import type { Ctx } from './llm.ts'
 
 /** A message the person in front of the screen should read. */
 export class UserError extends Error {
-  status: 400 | 404 | 409 | 410
-  constructor(message: string, status: 400 | 404 | 409 | 410 = 400) { super(message); this.status = status }
+  status: 400 | 403 | 404 | 409 | 410
+  constructor(message: string, status: 400 | 403 | 404 | 409 | 410 = 400) { super(message); this.status = status }
 }
 
 export interface CampaignRow {

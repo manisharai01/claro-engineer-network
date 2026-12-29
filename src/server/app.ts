@@ -8,11 +8,12 @@ import { POLICY } from '../shared/policy.ts'
 import type { AnalystFindings, ScoreResult } from '../shared/types.ts'
 import { groupsOf, langCode, plannedSpend, textProblems } from './agents/campaign.ts'
 import { isProof, resultsOf, type Results, type Suggestion } from './agents/learner.ts'
-import { COOKIE, login, makeSession, readSession, type Session } from './auth.ts'
+import { COOKIE, login, makeSession, readSession, SESSION_DAYS, type User } from './auth.ts'
 import * as C from './campaigns.ts'
 import type { Db } from './db.ts'
 import { monthLimitReached, spent, type AiConfig, type Ctx } from './llm.ts'
 import { maskEmail, maskPhone, maskText } from './mask.ts'
+import * as P from './people.ts'
 import { deleteEverything, retention, setReviewDate } from './retention.ts'
 import { createJob, createRun, redoCampaigns, type RunRow } from './runs.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
@@ -31,7 +32,7 @@ export interface AppDeps {
   /** Starts work in the background and returns at once. */
   start(work: Work): Promise<void>
 }
-type Env = { Variables: { user: Session } }
+type Env = { Variables: { user: User } }
 
 export function createApp({ db, ai, env, start }: AppDeps) {
   const app = new Hono<Env>().basePath('/api')
@@ -42,6 +43,9 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     return r.data
   }
   const ctx = (runId: number | null): Ctx => ({ db, ai, runId })
+  const startSession = async (c: Context, id: number) =>
+    setCookie(c, COOKIE, await makeSession(db, id), { httpOnly: true, sameSite: 'Strict', secure: new URL(c.req.url).protocol === 'https:', path: '/', maxAge: SESSION_DAYS * 86400 })
+  const adminOnly = (c: Context<Env>, what: string) => { if (c.get('user').role !== 'admin') throw new C.UserError(`Only an admin can ${what}.`, 403) }
   const aiState = () => (env.AI_LOCAL_URL ? 'local' : env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN ? 'ready' : 'missing')
 
   app.onError((e, c) => {
@@ -77,12 +81,12 @@ export function createApp({ db, ai, env, start }: AppDeps) {
   app.post('/board/:code/forget', async (c) => { await C.forgetMember(db, c.req.param('code')); return c.json({ ok: true }) })
 
   app.post('/login', async (c) => {
-    const f = await body(c, z.object({ name: z.string().max(80), password: z.string().max(200) }))
+    const f = await body(c, z.object({ login: z.string().max(80), password: z.string().max(200) }))
     const from = c.req.header('x-nf-client-connection-ip') ?? 'local'
-    const r = await login(db, env, sha(from), f.name, f.password)
+    const r = await login(db, env, sha(from), f.login, f.password)
     if (!r.ok) return c.json({ error: r.error }, r.status)
-    setCookie(c, COOKIE, await makeSession(db, r.session), { httpOnly: true, sameSite: 'Strict', secure: new URL(c.req.url).protocol === 'https:', path: '/', maxAge: 3 * 86400 })
-    return c.json(r.session)
+    await startSession(c, r.user.id)
+    return c.json(r.user)
   })
 
   /* ---------- Everything below needs a login ---------- */
@@ -95,6 +99,20 @@ export function createApp({ db, ai, env, start }: AppDeps) {
   })
   app.get('/me', (c) => c.json({ ...c.get('user'), ai: aiState(), models: ai.models }))
   app.post('/logout', (c) => { deleteCookie(c, COOKIE, { path: '/' }); return c.json({ ok: true }) })
+
+  // People
+  app.post('/me/name', async (c) => { await P.rename(db, c.get('user').id, (await body(c, P.OwnName)).name); return c.json({ ok: true }) })
+  app.post('/me/password', async (c) => {
+    const f = await body(c, P.OwnPassword)
+    await P.changePassword(db, c.get('user').id, f.old, f.password)
+    await startSession(c, c.get('user').id) // all other sessions of this person have ended
+    return c.json({ ok: true })
+  })
+  app.get('/people', async (c) => { adminOnly(c, 'manage people'); return c.json(await P.people(db)) })
+  app.post('/people', async (c) => { adminOnly(c, 'manage people'); return c.json({ password: await P.addPerson(db, await body(c, P.NewPerson), c.get('user').name) }) })
+  app.post('/people/:id/password', async (c) => { adminOnly(c, 'manage people'); return c.json({ password: await P.resetPassword(db, num(c)) }) })
+  app.post('/people/:id/remove', async (c) => { adminOnly(c, 'manage people'); await P.removePerson(db, num(c), c.get('user')); return c.json({ ok: true }) })
+
   app.get('/policy', (c) => c.json({ offer: POLICY.offer, items: POLICY.offerItems, message: POLICY.campaign.message, testers: POLICY.testers, score: POLICY.score, ai: POLICY.aiBudget }))
 
   // Goals
@@ -307,7 +325,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     return c.json(await retention(db))
   })
   app.post('/data/delete', async (c) => {
-    if (c.get('user').role !== 'admin') throw new C.UserError('Only the admin can delete the data.')
+    adminOnly(c, 'delete the data')
     const f = await body(c, z.object({ word: z.string() }))
     if (f.word !== 'DELETE') throw new C.UserError('Please type DELETE to confirm.')
     await deleteEverything(db)

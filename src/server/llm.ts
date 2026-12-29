@@ -40,7 +40,7 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
   const sdk = local
     ? new Anthropic({ baseURL: local, apiKey: 'local', timeout: 300_000, maxRetries: 1 })
     : new Anthropic({ timeout: 120_000, maxRetries: 4 })
-  // Netlify's AI Gateway sets its own address. With an own Anthropic key there is none.
+  // Netlify's AI Gateway sets its own address. With your own Anthropic key there is none.
   const onNetlifyCredits = !!env.ANTHROPIC_BASE_URL && !env.ANTHROPIC_BASE_URL.includes('api.anthropic.com')
   const { perMonthOnFreeCredits, mostOnFreeCredits } = POLICY.aiBudget
   const wanted = Number(env.AI_MONTH_LIMIT) || null
@@ -52,7 +52,7 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
     },
     local: !!local,
     parallel: Number(env.AI_PARALLEL) || (local ? 1 : 4),
-    // A limit made for an own key must not empty the free credits when that key is taken out again
+    // A limit made for your own key must not empty the free credits when that key is taken out again
     monthLimit: local ? null : onNetlifyCredits ? Math.min(wanted ?? perMonthOnFreeCredits, mostOnFreeCredits) : wanted,
   }
 }

@@ -15,14 +15,14 @@ You need Node 22 or newer. No database to install.
 npm install
 cp .env.example .env      # set the two passwords and ANTHROPIC_API_KEY
 npm run build
-npm start                 # http://localhost:3400
+npm start                 # http://localhost:3400, log in as "admin" or "reviewer"
 ```
 
 Three ways to try it without a key:
 
 ```bash
 npm test                  # all tests, no internet needed
-npm run demo              # http://localhost:3401, the real screens with an invented town and a scripted AI
+npm run demo              # http://localhost:3401, the real screens with an invented town and a scripted AI (login "admin", password "demo")
 npm run local-ai          # http://localhost:3400, real sources with a small model on your laptop
 ```
 
@@ -71,6 +71,7 @@ The order of the steps is fixed in code ([runs.ts](src/server/runs.ts)). Every s
 | When two records are the same business | [src/core/match.ts](src/core/match.ts) |
 | What a message may not say | [src/core/lint.ts](src/core/lint.ts) |
 | Texts of the join page | [src/shared/join-text.ts](src/shared/join-text.ts) |
+| Login, passwords, who may do what | [src/server/auth.ts](src/server/auth.ts), [src/server/people.ts](src/server/people.ts) |
 
 A **lower** money limit needs only `policy.ts`. A **higher** one also needs a new migration in `netlify/database/migrations`, because the database refuses more than ₹50,000 and ₹1,000 by itself.
 
@@ -81,13 +82,14 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 - **Web text is data.** The agent that reads pages has no tools. Its answers are checked against the page. Text that tries to give orders is logged.
 - **Evidence.** Every fact has a source link, a quote and a saved copy.
 - **Polite reading.** robots.txt, a clear name, a pause between calls. No CAPTCHA is bypassed: such sites are looked up by a person on the Lookups page and marked "looked up by hand".
+- **Accounts.** One per person, in the database, so each approval shows who made it. Passwords are kept only as salted scrypt hashes. A new password or a removed account ends the open sessions at once. Only an admin manages people and can delete all data by hand.
 - **Private people.** Rows of a register that are only a person's name are left out. No Aadhaar, PAN or bank details. The leaderboard shows a first name only, and only with consent.
-- **Deletion.** Everything is deleted 30 days after the review date, by a daily job or by the admin.
-- **AI spending.** $0.75 per goal, 10 web searches per goal and $3 per day, then the work stops and can go on later. On free hosting credits there is one more stop at $1 in 30 days, with an own Anthropic key `AI_MONTH_LIMIT` sets one.
+- **Deletion.** Everything is deleted 30 days after the review date, by a daily job or by an admin.
+- **AI spending.** $0.75 per goal, 10 web searches per goal and $3 per day, then the work stops and can go on later. On free hosting credits there is one more stop at $1 in 30 days, with your own Anthropic key `AI_MONTH_LIMIT` sets one.
 
 ## Tests
 
-`npm test` runs 152 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, login and deletion.
+`npm test` runs 159 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
 
 ## Put it online
 
@@ -96,8 +98,11 @@ The repository is ready for Netlify: site, functions, database and AI access com
 1. Connect the repository to a new Netlify project.
 2. Set `ADMIN_PASSWORD` and `REVIEWER_PASSWORD` as environment variables. Set `ANTHROPIC_API_KEY` too, or leave it out to use Netlify's AI Gateway.
 3. Deploy. The database tables are created by the deploy.
+4. Log in as `admin` and add the others on the People page.
 
-On Netlify's free plan the AI and the hosting share 300 credits a month, and at zero the site goes offline. That is why the app stops the AI at $1 in 30 days when it runs on the gateway. `AI_MONTH_LIMIT` changes this, up to $1.20. With an own Anthropic key the AI does not use these credits, and `AI_MONTH_LIMIT` is the only monthly stop. When a key is wrong, expired or out of credit, the goal stops at once with Claude's own message and can go on later.
+The two passwords are used once: the first login makes the accounts `admin` and `reviewer` from them. After that they are changed in the app. If the only admin password is lost, delete that row in the table `users`, and the next login makes the account from `ADMIN_PASSWORD` again.
+
+On Netlify's free plan the AI and the hosting share 300 credits a month, and at zero the site goes offline. That is why the app stops the AI at $1 in 30 days when it runs on the gateway. `AI_MONTH_LIMIT` changes this, up to $1.20. With your own Anthropic key the AI does not use these credits, and `AI_MONTH_LIMIT` is the only monthly stop. When a key is wrong, expired or out of credit, the goal stops at once with Claude's own message and can go on later.
 
 The planner and the campaign manager use Claude Opus 5.6, which needs an account with normal 30-day data retention. Everything that reads many pages uses Claude Haiku 5.5. Both can be changed with `MODEL_SMART` and `MODEL_FAST`.
 
