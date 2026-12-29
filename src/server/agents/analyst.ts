@@ -8,7 +8,7 @@ import { listOf, placeName, type AnalystFindings, type Evidence } from '../../sh
 import { json } from '../db.ts'
 import { inParallel, runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
-import { businessesInArea, chooseLeads, deactivatedInfo, evidenceOf, mergeBusinesses, rescore, saveEvidence } from '../store.ts'
+import { businessesInArea, chooseLeads, deactivatedInfo, evidenceOf, mergeBusinesses, ofThisGoal, rescore, saveEvidence } from '../store.ts'
 import { hostOf, NotAllowed, SourceDown, type NetOptions } from '../tools/fetch.ts'
 import { searchesLeft, searchIsOff, searchWeb } from '../tools/search.ts'
 import type { Plan } from './planner.ts'
@@ -46,7 +46,7 @@ const Finish = z.object({
   website: z.object({ url: z.string(), status: z.enum(['belongs', 'other_business', 'unclear', 'down']), reason: z.string() }).nullable(),
   lookalikes: z.array(z.object({ id: z.number().int(), same: z.enum(['yes', 'no', 'unclear']), reason: z.string() })),
   summary: z.string(),
-  openQuestions: z.array(z.string()).describe('0 to 2 things a person could still check'),
+  openQuestions: z.array(z.string()).describe('0 to 2 things a person can settle with one call or one look'),
 })
 
 /** The host of an address the AI wrote. "n/a" or an email address gives null. */
@@ -64,13 +64,14 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
   const b = await ctx.db.one<{ id: number; name: string; phones: string[]; emails: string[]; website: string | null; looks_like: number[] }>(
     'SELECT id, name, phones, emails, website, looks_like FROM businesses WHERE id = $1', [businessId])
   if (!b) return // was joined into another record in the meantime
-  let evidence = await evidenceOf(ctx.db, b.id)
+  // A website from an earlier goal is opened and judged again
+  const evidence = ofThisGoal(await evidenceOf(ctx.db, b.id), null)
   const off = await deactivatedInfo(ctx.db, plan.state, b)
   const installs = evidence.filter((e) => e.kind === 'portal' && plan.districts.includes(e.data.district ?? '')).map((e) => e.data.installs ?? 0)
   const others: { id: number; name: string; lines: string[] }[] = []
   for (const id of b.looks_like.slice(0, 4)) {
     const o = await ctx.db.one<{ name: string }>('SELECT name FROM businesses WHERE id = $1', [id])
-    if (o) others.push({ id, name: o.name, lines: (await evidenceOf(ctx.db, id)).map(entryLine) })
+    if (o) others.push({ id, name: o.name, lines: ofThisGoal(await evidenceOf(ctx.db, id), null).map(entryLine) })
   }
   // The AI may open what the entries or a search named, never an address it made up: one wrong letter would make a good business look closed
   const fromEntries = [...new Set([b.website && siteOf(b.website), ...b.emails.map(websiteFromEmail)].filter((x): x is string => !!x))]
@@ -97,12 +98,12 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
   /** What the AI gets to see of a website: never the page itself, only how it compares with the entries. */
   const compared = (s: SiteReport) => {
     const r = s.record
-    const same = (theirs: string[], ours: string[]) => (!theirs.length ? 'the site shows none' : theirs.some((x) => ours.includes(x)) ? 'yes' : 'no')
+    const same = (theirs: string[], ours: string[]) => (s.titleOnly ? 'not visible to the program' : !theirs.length ? 'the site shows none' : theirs.some((x) => ours.includes(x)) ? 'yes' : 'no')
     const out = {
       company_name_on_site: r.name, name_similarity: Number(similarity(r.name, b.name).toFixed(2)),
       same_phone: same(r.phones, b.phones), same_email: same(r.emails, b.emails),
       an_email_in_the_file_uses_this_site: b.emails.some((e) => websiteFromEmail(e) === hostOf(s.url)),
-      address_on_site: r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
+      address_on_site: s.titleOnly ? 'not visible to the program' : r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
     }
     numbersIn(JSON.stringify(out)).forEach((n) => allowedNumbers.add(n))
     return out
@@ -156,9 +157,14 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
         const withAddress = new Set(evidence.filter((e) => e.data.address).map((e) => e.sourceKey))
         // What is not an address says nothing about a website, and an entry is not a lookalike. Dropping it here saves a round.
         const host = f.website && siteOf(f.website.url)
-        const website = host && f.website ? { ...f.website, url: sites.get(host)?.url ?? `https://${host}` } : null
         const lookalikes = f.lookalikes.flatMap((l) => { const o = others.find((x) => x.id === l.id); return o ? [{ ...l, name: o.name }] : [] })
         const site = host ? sites.get(host) : undefined
+        const website: AnalystFindings['website'] = host && f.website ? { ...f.website, url: site?.url ?? `https://${host}` } : null
+        // What our program cannot see is not missing. So code writes the reason here, not the AI.
+        if (website && site?.titleOnly && website.status !== 'other_business') Object.assign(website, { unreadable: true, reason: `Our program sees only the title of this site, "${site.titleOnly}". The rest is built in the browser. Please open it and compare the phone and the address.` })
+        const contactOn = (s: SiteReport) => s.record.phones.some((p) => b.phones.includes(p)) || s.record.emails.some((e) => b.emails.includes(e))
+        const byMail = (h: string) => b.emails.some((e) => websiteFromEmail(e) === h)
+        const alikeTo = (s: SiteReport) => similarity(s.record.name, b.name) >= 0.6
         if (site?.record.address) withAddress.add('website')
         if (withAddress.size < 2 && f.addressAgreement !== 'only_one') wrong.push(`Only ${withAddress.size} source gives an address, so addressAgreement must be "only_one".`)
         if (withAddress.size >= 2 && f.addressAgreement === 'only_one') {
@@ -168,13 +174,16 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
         if (host && !site && !failed.has(host)) wrong.push(`You judged ${host} without opening it.`)
         const unseen = fromEntries.map((h) => h.toLowerCase()).filter((h) => !sites.has(h) && !failed.has(h))
         if (unseen.length && website?.status !== 'belongs') wrong.push(`Open ${unseen.join(' and ')} first.`)
+        const left = website ? undefined : [...sites].find(([h, s]) => contactOn(s) || byMail(h) || (s.titleOnly && alikeTo(s)))?.[0]
+        if (left) wrong.push(`You opened ${left}, and it has to do with this business. So null does not fit, say in "website" whose site it is.`)
         if (website && site) {
-          const r = site.record
-          const contact = r.phones.some((p) => b.phones.includes(p)) || r.emails.some((e) => b.emails.includes(e))
-          const linked = contact || b.emails.some((e) => websiteFromEmail(e) === host)
-          const alike = similarity(r.name, b.name) >= 0.6
+          const contact = contactOn(site)
+          const mail = byMail(host!)
+          const linked = contact || mail
+          const alike = alikeTo(site)
           if (website.status === 'belongs' && !linked && !alike) wrong.push('The website shows another name and no shared phone or email, so "belongs" is not supported.')
-          if (website.status === 'unclear' && linked && alike) wrong.push('The name fits, and a phone, an email or the address of their email leads to this site. So it is theirs: "belongs". Firms move and get new numbers, put such a difference in openQuestions.')
+          if (website.status === 'belongs' && site.titleOnly && !mail) wrong.push('Our program sees only the title of this site, so "belongs" is not supported. Answer "unclear", a person has to open it.')
+          if (website.status === 'unclear' && ((linked && alike) || (contact && mail))) wrong.push(`${alike ? 'The name fits, and a phone, an email or the address of their email leads to this site.' : 'The address of their email leads to this site, and it shows the same phone or email.'} So it is theirs: "belongs". Firms move, get new numbers or use a brand name, put such a difference in openQuestions.`)
           if (website.status === 'other_business' && contact) wrong.push('The website shows the same phone or email as the entries, so "other_business" does not fit. A firm can move or use a brand name. Answer "belongs", or "unclear" when you doubt it, and put the difference in openQuestions.')
         }
         if (website && failed.has(host!) && !site && website.status !== 'down') wrong.push(`${host} could not be opened, so its status is "down".`)
@@ -185,6 +194,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const near = invented.flatMap((n) => [...allowedNumbers].filter((x) => Math.abs(Number(x) - Number(n)) <= Number(n) * 0.1).slice(0, 1))
           wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}. ${near.length ? `Do not round, the file says ${near.join(', ')}.` : 'Leave them out.'}`)
         }
+        if (site?.titleOnly && f.summary.split(/(?<=[.!?])\s+/).some((s) => /site/i.test(s) && /\bno\b.*\b(phone|email|address|contact)/i.test(s))) wrong.push('Our program cannot see into this site, so do not write that it shows no phone, email or address. Write that a person has to open it.')
         wrong.push(...lintFair(`${f.summary}\n${f.addressReason}`))
         if (wrong.length) throw new Error(wrong.join(' '))
 
@@ -210,7 +220,6 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
     agent: 'analyst', action: 'decides', tier: 'fast', effort: 'medium', maxTokens: 6000, maxTurns: POLICY.analyst.maxTurnsPerBusiness, doneTool: 'finish',
     system: ANALYST, user: file, tools,
   })
-  evidence = await evidenceOf(ctx.db, b.id)
   const r = await rescore(ctx.db, runId, plan, b.id)
   await logStep(ctx.db, runId, {
     agent: 'analyst', action: 'scores', status: ok ? 'ok' : 'warn',

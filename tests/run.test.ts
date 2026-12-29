@@ -8,6 +8,7 @@ import { leadFacts } from '../src/server/store.ts'
 import { groupsOf } from '../src/server/agents/campaign.ts'
 import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
 import { ANALYST } from '../prompts/analyst.ts'
+import { READ_WEBSITE } from '../prompts/reader.ts'
 import { fakeAi, newDb, silent, systemOf, userOf, type Script } from './helpers/fakes.ts'
 import { addLookup, campaignCall, PLAN, portalText, SMALL, town, townAi, VENDORS } from './helpers/town.ts'
 
@@ -130,6 +131,70 @@ describe('what the program does not leave to the AI', () => {
     // The file says itself what can be compared
     expect(files[0]).toMatch(/Addresses to compare: #\d+/)
     expect(files[0]).toContain('No other record has nearly the same name')
+  })
+})
+
+describe('the website of a business', () => {
+  /** Plays the analyst for Hillpeak turn by turn, and gives back what the checks refused and what was saved. */
+  async function check(turns: Record<string, unknown>[], pages: Parameters<typeof town>[0], onSite: Record<string, unknown>) {
+    await addLookup(db)
+    const base = townAi()
+    const ai = { ...base, client: { create: async (p: Parameters<typeof base.client.create>[0]) => {
+      if (systemOf(p) === READ_WEBSITE) return fakeAi(() => ({ json: { companyName: 'Hillpeak Energies', phones: [], emails: [], address: null, doesSolar: true, services: [], ...onSite } })).client.create(p)
+      if (systemOf(p) !== ANALYST || !/hillpeak\.in/.test(userOf(p))) return base.client.create(p)
+      const turn = p.messages.filter((m) => m.role === 'assistant').length
+      const finish = { addressAgreement: 'same', addressReason: 'Same street.', website: null, lookalikes: [], summary: 'Known by more than one source.', openQuestions: [], ...turns[turn - 1] }
+      return fakeAi(() => ({ calls: [turn ? { name: 'finish', input: finish } : { name: 'open_website', input: { url: 'hillpeak.in' } }] })).client.create(p)
+    } } }
+    await work({ db, ai, net: town(pages) }, await createRun(db, goal, 'Test'))
+    // The other businesses of the town have no website, their refusals are about addresses
+    const refused = (await log()).filter((s) => s.agent === 'analyst' && s.action === 'is stopped by the checks' && /site/i.test(s.summary)).map((s) => s.summary)
+    const lead = (await db.one<{ score: number; verdict: string; findings: { website: Record<string, unknown> | null } }>(`SELECT l.score, l.verdict, l.findings FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies'`))!
+    return { refused, lead }
+  }
+
+  it('one with a brand name is theirs when their email leads there and the phone is the same', async () => {
+    const site = { url: 'https://hillpeak.in', status: 'unclear', reason: 'Another name.' }
+    const { refused, lead } = await check(
+      [{}, { website: site }, { website: { ...site, status: 'belongs' } }],
+      { 'https://hillpeak.in': `<title>Sunny Days</title><body>${'Rooftop solar for homes. '.repeat(6)} Call 9000000011</body>` }, { companyName: 'Sunny Days', phones: ['9000000011'] })
+    expect(refused).toHaveLength(2)
+    expect(refused[0]).toMatch(/You opened hillpeak\.in, and it has to do with this business\. So null does not fit/)
+    expect(refused[1]).toMatch(/shows the same phone or email\. So it is theirs: "belongs"/)
+    expect(lead.findings.website).toMatchObject({ status: 'belongs' })
+  })
+
+  it('one from an earlier goal does not count for this one', async () => {
+    await addLookup(db)
+    const [first, second] = [await createRun(db, goal, 'Test'), await createRun(db, goal, 'Test')]
+    await work({ db, ai: townAi(), net: town() }, first)
+    // An earlier goal tried a second address, which was not theirs
+    await db.rows(`INSERT INTO evidence (business_id, snapshot_id, source_key, source_name, kind, url, method, matched_by, data, fingerprint)
+      SELECT business_id, snapshot_id, 'web:other-firm.in', source_name, kind, 'https://other-firm.in', method, matched_by, data, 'other' FROM evidence WHERE url = 'https://hillpeak.in'`)
+    const ai = townAi()
+    await work({ db, ai, net: town() }, second)
+    const leads = await db.rows<{ score: number; sources: number }>(`SELECT l.score, (l.result->>'sources')::int AS sources FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies' ORDER BY l.run_id`)
+    expect(leads).toHaveLength(2)
+    expect(leads[1]).toEqual(leads[0])
+    const files = ai.asked.filter((p) => systemOf(p) === ANALYST).map(userOf).join('\n')
+    expect(files).toContain('hillpeak.in')
+    expect(files).not.toContain('other-firm.in')
+    expect(await db.rows("SELECT id FROM hand_checks WHERE url LIKE '%other-firm.in%'")).toHaveLength(0)
+  })
+
+  it('one our program cannot see into is left to a person, not held against the firm', async () => {
+    const site = { url: 'https://hillpeak.in', status: 'unclear', reason: 'It shows no phone.' }
+    const empty = { 'https://hillpeak.in': '<title>Hillpeak Energies</title><body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div><script src="/main.js"></script></body>' }
+    // Their own email address leads there and the name fits, so it is theirs, but nobody may say that it shows no phone
+    const { refused, lead } = await check(
+      [{ website: { ...site, status: 'belongs' }, summary: 'Known by three sources. The website shows no phone or address.' }, { website: { ...site, status: 'belongs' } }], empty, {})
+    expect(refused).toHaveLength(1)
+    expect(refused[0]).toMatch(/cannot see into this site, so do not write that it shows no phone/)
+    expect(lead.findings.website).toMatchObject({ status: 'belongs', unreadable: true })
+    expect(lead.findings.website!.reason).toBe('Our program sees only the title of this site, "Hillpeak Energies". The rest is built in the browser. Please open it and compare the phone and the address.')
+    // There is no record of this site that somebody could check by hand, only the finding itself
+    const checks = await db.rows<{ kind: string; url: string }>("SELECT kind, url FROM hand_checks WHERE url LIKE '%hillpeak.in%'")
+    expect(checks.map((c) => c.kind)).toEqual(['Website'])
   })
 })
 

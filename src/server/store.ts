@@ -4,7 +4,7 @@ import { districtInstalls, scoreBusiness } from '../core/score.ts'
 import { json, type Query } from './db.ts'
 import type { Ctx } from './llm.ts'
 import { parseDeactivated } from '../core/portal.ts'
-import { sha } from './tools/fetch.ts'
+import { hostOf, sha } from './tools/fetch.ts'
 
 /** Saves what the readers found and ties records from different sources to one business. */
 
@@ -97,6 +97,10 @@ export async function evidenceOf(q: Query, businessId: number): Promise<Evidence
   }))
 }
 
+/** Of all websites ever tried for a business, only the one that was checked in this goal. An earlier goal may have tried another one. */
+export const ofThisGoal = <E extends { kind: string; url: string }>(evidence: E[], findings: AnalystFindings | null) =>
+  evidence.filter((e) => e.kind !== 'website' || (!!findings?.website && hostOf(e.url) === hostOf(findings.website.url)))
+
 /** Businesses that have at least one entry in the district(s) of the goal. */
 export async function businessesInArea(q: Query, state: string, districts: string[]): Promise<{ id: number; name: string }[]> {
   return q.rows(
@@ -127,7 +131,7 @@ export async function rescore(q: Query, runId: number, area: Area, businessId: n
     ? (await q.rows<{ name: string }>('SELECT name FROM businesses WHERE $1::jsonb @> to_jsonb(id)', [json(ids)])).map((r) => r.name) : []
   const findings = lead?.findings ?? null
   const cleared = new Set(findings?.lookalikes.filter((l) => l.same !== 'unclear').map((l) => l.id))
-  const evidence = await evidenceOf(q, businessId)
+  const evidence = ofThisGoal(await evidenceOf(q, businessId), findings)
   const off = await deactivatedInfo(q, area.state, b)
   const result = scoreBusiness({
     evidence, findings, askedDistricts: area.districts,
@@ -182,14 +186,15 @@ export async function leadFacts(q: Query, runId: number, area: Area, onlyChosen 
      WHERE l.run_id = $1 AND ($2 = false OR l.chosen) ORDER BY l.score DESC, l.business_id`, [runId, onlyChosen])
   const out: LeadFacts[] = []
   for (const l of leads) {
-    const ev = await evidenceOf(q, l.business_id)
+    const ownSite = l.findings?.website?.status === 'belongs'
+    const ev = ofThisGoal(await evidenceOf(q, l.business_id), l.findings).filter((e) => e.kind !== 'website' || ownSite)
     const best = ev.filter((e) => e.kind === 'portal').sort((a, b) => (b.data.ratingCount ?? 0) - (a.data.ratingCount ?? 0))[0]
     out.push({
       id: l.business_id, name: l.name, score: l.score, verdict: l.verdict,
       installs: districtInstalls(ev, area.districts),
       rating: best?.data.rating ?? 0, ratingCount: best?.data.ratingCount ?? 0,
       sources: l.result?.sources ?? 0,
-      hasWebsite: l.findings?.website?.status === 'belongs',
+      hasWebsite: ownSite,
       stateListed: ev.some((e) => e.kind === 'state_list' || e.kind === 'older_list'),
       localAddress: ev.some((e) => e.kind !== 'portal' && !!e.data.district && area.districts.includes(e.data.district)),
       company: COMPANY.test(l.name),

@@ -1,4 +1,5 @@
 import { POLICY } from '../shared/policy.ts'
+import { websiteFromEmail } from './match.ts'
 import { listOf, placeName, type AnalystFindings, type Evidence, type Flag, type ScorePart, type ScoreResult, type Verdict } from '../shared/types.ts'
 
 /**
@@ -137,7 +138,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     const elsewhere = usable.filter((e) => e.kind !== 'portal' && e.data.district && !sameDistrict(e.data.district, askedDistricts))
     const points = (websiteOk ? P.websiteLive : 0) + (local.length ? P.localPin : 0)
     const why = [
-      websiteOk ? 'own website works' : findings?.website?.status === 'unclear' ? 'a website was found, but it may not be theirs' : 'no working website found',
+      websiteOk ? 'own website works' : findings?.website?.unreadable ? 'a website was found, but our program cannot read it' : findings?.website?.status === 'unclear' ? 'a website was found, but it may not be theirs' : 'no working website found',
       local.length ? 'registered address is local' : elsewhere.length ? `based in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}` : 'no local address found',
     ]
     parts.push({ key: 'presence', label: 'Reachable and local', points, max: P.max, why: why.join(', '), evidenceIds: ids([...local, ...usable.filter((e) => e.kind === 'website')]) })
@@ -196,10 +197,24 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     // Two firms can have the same name. Something else has to say that both sources mean this one.
     const tied = contactSources.length > 1 || findings?.addressAgreement === 'same' || websiteOk
     if (!tied) flags.push({ code: 'same_name_only', text: 'The sources share only the name. No phone, email or address shows that they mean the same business.', serious: true })
+    else if (!portalIsTied(usable)) flags.push({ code: 'work_by_name', text: 'The national portal lists the installations and the rating under this name, but with no phone or email that another source has too. Please check that it is the same firm.', serious: true })
     verdict = flags.some((f) => f.serious) || score < S.verifiedFrom ? 'needs_review' : 'verified'
   }
 
   return { score, verdict, parts, flags, sources }
+}
+
+/** What ties an entry to one firm: its phones, its emails and the company's own address on the web. */
+const tiesOf = (e: Evidence) => [
+  ...e.data.phones, ...e.data.emails, ...e.data.emails.map(websiteFromEmail),
+  e.kind === 'website' && URL.canParse(e.url) ? new URL(e.url).hostname.replace(/^www\./, '') : null,
+].filter((x) => x !== null)
+
+/** Installations and ratings, almost half of the points, come only from the portal. So its entry needs more than the right name. */
+function portalIsTied(evidence: Evidence[]): boolean {
+  const portal = evidence.filter((e) => e.kind === 'portal')
+  const others = new Set(evidence.filter((e) => e.kind !== 'portal').flatMap(tiesOf))
+  return !portal.length || portal.flatMap(tiesOf).some((t) => others.has(t))
 }
 
 /** The sources that share a phone or an email with at least one other source. */

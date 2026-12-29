@@ -24,6 +24,10 @@ export interface FoundBusiness {
   quote: string
 }
 
+/** A part of a saved copy as the screen shows it: a table, or lines of text. */
+export interface SavedBlock { title?: string; head?: string[]; rows?: string[][]; text?: string }
+export interface SavedCopy { id: number; source: string; place: string; url: string; method: 'auto' | 'hand' | 'archive'; by: string | null; at: string; blocks: SavedBlock[] }
+
 /** One piece of evidence: which source said what about a business. */
 export interface Evidence {
   id: number
@@ -43,7 +47,8 @@ export interface Evidence {
 export interface AnalystFindings {
   addressAgreement: 'same' | 'different' | 'only_one' | 'unclear'
   addressReason: string
-  website: { url: string; status: 'belongs' | 'other_business' | 'unclear' | 'down'; reason: string } | null
+  /** unreadable: the site is built in the browser, our program sees only its title. */
+  website: { url: string; status: 'belongs' | 'other_business' | 'unclear' | 'down'; reason: string; unreadable?: true } | null
   lookalikes: { id: number; name: string; same: 'yes' | 'no' | 'unclear'; reason: string }[]
   summary: string
   openQuestions: string[]
@@ -52,6 +57,7 @@ export interface AnalystFindings {
 export interface Flag {
   code:
     | 'address_differs'
+    | 'work_by_name'
     | 'contact_used_by_other'
     | 'deactivated'
     | 'deactivated_namesake'

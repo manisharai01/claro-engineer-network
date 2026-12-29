@@ -67,7 +67,8 @@ describe('trust score', () => {
   })
 
   it('two businesses with nearly the same name and no shared phone go to a person', () => {
-    const e = [portal(150, 5, 2000), udyam()]
+    // Tied by the company's own email address, not by a phone
+    const e = [ev({ data: { installs: 150, rating: 5, ratingCount: 2000, emails: ['north@hillpeak.in'] } }), stateList({ phones: [], emails: ['info@hillpeak.in'] })]
     const checked = findings({ addressAgreement: 'same' })
     expect(scoreBusiness(input(e, { findings: checked })).verdict).toBe('verified')
     const r = scoreBusiness(input(e, { findings: checked, looksLike: ['Test Solars'] }))
@@ -82,6 +83,29 @@ describe('trust score', () => {
     expect(flag(r, 'same_name_only')?.text).toContain('share only the name')
     // A shared phone is enough to know that both mean this business
     expect(scoreBusiness(input([portal(150, 5, 2000), stateList()])).verdict).toBe('verified')
+  })
+
+  it('finished work counts as proof only when more than the name ties the portal to the firm', () => {
+    const lists = (mail: string[] = []) => [stateList({ phones: ['9000000002'], emails: mail }), ev({ sourceKey: 'npdcl', kind: 'older_list', sourceName: 'TGNPDCL', data: { phones: ['9000000002'] } })]
+    const work = (mail: string[] = []) => ev({ data: { installs: 150, rating: 5, ratingCount: 900, phones: ['9000000001'], emails: mail } })
+    // Two lists agree with each other, but the portal shows another phone under this name
+    const r = scoreBusiness(input([work(), ...lists()]))
+    expect(r.score).toBeGreaterThanOrEqual(60)
+    expect(flag(r, 'work_by_name')?.text).toContain('Please check that it is the same firm')
+    expect(r.verdict).toBe('needs_review')
+    // Two people of one company: other mailboxes, the same company address
+    expect(scoreBusiness(input([work(['north@hillpeak.in']), ...lists(['info@hillpeak.in'])])).verdict).toBe('verified')
+    // Everybody can have a Gmail address
+    expect(scoreBusiness(input([work(['north@gmail.com']), ...lists(['info@gmail.com'])])).verdict).toBe('needs_review')
+    // The firm's own website closes the gap: it has the phone of the lists and the address of the portal
+    const own = findings({ website: { url: 'https://www.sunbrand.in/contact', status: 'belongs', reason: '' } })
+    expect(scoreBusiness(input([work(['north@sunbrand.in']), ...lists(), { ...site({ phones: ['9000000002'] }), url: 'https://www.sunbrand.in/contact' }], { findings: own })).verdict).toBe('verified')
+  })
+
+  it('says so when our program could not read the website', () => {
+    const f = findings({ website: { url: 'u', status: 'unclear', reason: '', unreadable: true } })
+    const r = scoreBusiness(input([portal(150, 5, 2000), stateList(), site()], { findings: f }))
+    expect(r.parts.find((p) => p.key === 'presence')).toMatchObject({ points: 5, why: 'a website was found, but our program cannot read it, registered address is local' })
   })
 
   it('a website counts only when it really belongs to the business', () => {

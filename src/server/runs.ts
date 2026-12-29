@@ -9,7 +9,7 @@ import { json, type Db } from './db.ts'
 import { BudgetError, type AiConfig, type Ctx } from './llm.ts'
 import { logStep } from './log.ts'
 import { sourceByKey } from './sources.ts'
-import { evidenceOf } from './store.ts'
+import { evidenceOf, ofThisGoal } from './store.ts'
 import type { NetOptions } from './tools/fetch.ts'
 
 /**
@@ -142,19 +142,20 @@ export async function pickHandChecks(db: Db, runId: number): Promise<number> {
   const summaries: CheckItem[] = []
   const pairs: CheckItem[] = []
 
-  const all = await db.rows<{ business_id: number }>('SELECT business_id FROM leads WHERE run_id = $1 ORDER BY in_depth DESC, score DESC, business_id', [runId])
+  // A site our program cannot see into has no record that could be right or wrong. Its finding is checked under "Website".
+  const all = await db.rows<{ business_id: number; findings: AnalystFindings | null }>('SELECT business_id, findings FROM leads WHERE run_id = $1 ORDER BY in_depth DESC, score DESC, business_id', [runId])
   for (const l of all) {
-    for (const e of await evidenceOf(db, l.business_id)) {
+    for (const e of ofThisGoal(await evidenceOf(db, l.business_id), l.findings)) {
       // Lists and websites are read by the AI. The portal and the register are read by plain code.
-      if (!['state_list', 'older_list', 'website'].includes(e.kind)) continue
+      if (!['state_list', 'older_list', 'website'].includes(e.kind) || (e.kind === 'website' && l.findings?.website?.unreadable)) continue
       const d = e.data
       records.push({ kind: 'Record read from a page', subject: d.name, url: e.url, quote: d.quote,
         claim: [`Name: ${d.name}`, `Phone: ${d.phones.join(', ') || 'none'}`, `Email: ${d.emails.join(', ') || 'none'}`, `Address: ${d.address ?? 'none'}`].join('\n') })
     }
   }
   for (const l of leads) {
-    const ev = await evidenceOf(db, l.business_id)
     const f = l.findings
+    const ev = ofThisGoal(await evidenceOf(db, l.business_id), f)
     const withAddress = ev.filter((e) => e.data.address)
     if (f.addressAgreement === 'same' || f.addressAgreement === 'different') {
       addresses.push({ kind: 'Address comparison', subject: l.name, url: withAddress[0]?.url ?? null, quote: withAddress.map(says).join('\n'), claim: `The addresses are ${f.addressAgreement === 'same' ? 'the same' : 'different'}. ${f.addressReason}` })

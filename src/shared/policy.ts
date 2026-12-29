@@ -77,7 +77,7 @@ export const POLICY = {
     maxInDepth: 30,
     maxTurnsPerBusiness: 6,
     /** A web search costs a cent, about as much as checking ten businesses. */
-    maxWebSearches: 10,
+    maxWebSearches: 20,
   },
 
   campaign: {

@@ -259,5 +259,13 @@ describe('reading a website', () => {
     expect(r.url).toBe('https://hillpeak.in/contact')
     expect((await db.one<{ url: string }>('SELECT url FROM snapshots WHERE id = $1', [r.snapshotId]))!.url).toBe('https://hillpeak.in/contact')
     expect(userOf(ai.asked[0]!)).toContain('+919000000001')
+    expect(r.titleOnly).toBeNull()
+  })
+  it('knows when a site is built in the browser and it sees only the title', async () => {
+    const ai = fakeAi(() => ({ json: { companyName: 'Hillpeak Energies', phones: [], emails: [], address: null, doesSolar: true, services: [] } }))
+    const page = '<title>Solar in Hanumakonda | Hillpeak Energies</title><body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div><script src="/main.js"></script></body>'
+    const r = await readWebsite({ db, ai, runId: null }, 'hillpeak.in', 'TELANGANA', fakeWeb({ 'https://hillpeak.in': page, 'https://hillpeak.in/robots.txt': 404 }))
+    expect(r.titleOnly).toBe('Solar in Hanumakonda | Hillpeak Energies')
+    expect((await steps()).filter((s) => s.status === 'warn').map((s) => s.summary)).toEqual(['hillpeak.in shows our program only its title, the rest is built in the browser with JavaScript. A person has to open it.'])
   })
 })

@@ -145,6 +145,8 @@ export interface SiteReport {
   record: FoundBusiness
   doesSolar: boolean
   services: string[]
+  /** The site is built in the browser with JavaScript, so we see its title and no words. What is missing says nothing about the firm. */
+  titleOnly: string | null
 }
 
 const decoded = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
@@ -182,6 +184,7 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
     }
   }
   const text = more ? `${first.text}\n${more.text}` : first.text
+  const titleOnly = !more && first.text.slice(first.title.length).trim().length < 40 ? first.title || hostOf(url) : null
   await warnAboutOrders(ctx, text, url)
   // The start of a page says who it is, the end of it has the address and phone
   const shown = text.length > 12_000 ? `${text.slice(0, 7000)}\n[...]\n${text.slice(-5000)}` : text
@@ -191,6 +194,7 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
     summary: (x) => { const s = x as z.infer<typeof SiteAnswer>; return `${hostOf(url)}: ${s.companyName ?? 'no company name'}, ${s.doesSolar ? 'does solar work' : 'says nothing about solar'}` },
   })
   const rec = clean({ name: a.companyName ?? first.title ?? hostOf(url), address: a.address, phones: a.phones, emails: a.emails })
+  if (titleOnly) await logStep(ctx.db, ctx.runId, { agent: 'reader', action: 'reads a website', status: 'warn', url, summary: `${hostOf(url)} shows our program only its title, the rest is built in the browser with JavaScript. A person has to open it.` })
   const g = groundRecord(rec, text)
   const record = g.ok ? g.record : { ...g.record, name: first.title || hostOf(url) }
   record.district = await districtFor(ctx, record.address, record.pin, state, net)
@@ -202,5 +206,5 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
     return record.phones.filter((p) => digits.includes(p)).length + record.emails.filter((e) => t.toLowerCase().includes(e)).length + (record.pin && digits.includes(record.pin) ? 1 : 0)
   }
   const proof = more && shows(more.text) > shows(first.text) ? more.page : home
-  return { url: proof === home ? url : proof.url, snapshotId: proof.snapshotId, method: proof.method, record, doesSolar: a.doesSolar, services: a.services.slice(0, 5) }
+  return { url: proof === home ? url : proof.url, snapshotId: proof.snapshotId, method: proof.method, record, doesSolar: a.doesSolar, services: a.services.slice(0, 5), titleOnly }
 }
