@@ -31,7 +31,7 @@ export default function Goals({ ready }: { ready: boolean }) {
           ))}
         </details>
         <Button kind="main" run={start} disabled={!ready || goal.trim().length < 10}>Start</Button>
-        {data?.ai.limit != null && <p className="muted small">AI cost in the last 30 days: {usd(data.ai.month)} of {usd(data.ai.limit)}. At the limit the AI stops, so that the free hosting stays online.</p>}
+        {data?.ai.limit != null && <p className="muted small">AI cost in the last 30 days: {usd(data.ai.month)} of {usd(data.ai.limit)}. At the limit the AI stops by itself.</p>}
       </section>
       <h2>Goals so far</h2>
       {!data ? <Loading error={error} /> : !data.runs.length ? <p className="muted">None yet. Type the first one above.</p> : (

@@ -42,6 +42,8 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
     : new Anthropic({ timeout: 120_000, maxRetries: 4 })
   // Netlify's AI Gateway sets its own address. With an own Anthropic key there is none.
   const onNetlifyCredits = !!env.ANTHROPIC_BASE_URL && !env.ANTHROPIC_BASE_URL.includes('api.anthropic.com')
+  const { perMonthOnFreeCredits, mostOnFreeCredits } = POLICY.aiBudget
+  const wanted = Number(env.AI_MONTH_LIMIT) || null
   return {
     client: { create: (p) => (local ? sdk.messages.create(p) : wholeAnswer(sdk, p)) },
     models: {
@@ -50,7 +52,8 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
     },
     local: !!local,
     parallel: Number(env.AI_PARALLEL) || (local ? 1 : 4),
-    monthLimit: local ? null : Number(env.AI_MONTH_LIMIT) || (onNetlifyCredits ? POLICY.aiBudget.perMonthOnFreeCredits : null),
+    // A limit made for an own key must not empty the free credits when that key is taken out again
+    monthLimit: local ? null : onNetlifyCredits ? Math.min(wanted ?? perMonthOnFreeCredits, mostOnFreeCredits) : wanted,
   }
 }
 
@@ -96,7 +99,7 @@ export async function spent(db: Query, runId: number | null) {
             COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '24 hours'), 0)::float8 AS day,
             COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '30 days'), 0)::float8 AS month FROM steps`, [runId]))!
 }
-export const monthLimitReached = (limit: number) => `The AI limit of $${limit.toFixed(2)} for 30 days is used up. It protects the free hosting, which would go offline without credits.`
+export const monthLimitReached = (limit: number) => `The AI limit of $${limit.toFixed(2)} for 30 days is used up, so the AI stops here. It protects the budget of this demo.`
 
 /** Stops before a call when a limit is reached. */
 export async function checkSpend(ctx: Ctx) {
@@ -105,6 +108,18 @@ export async function checkSpend(ctx: Ctx) {
   if (s.run >= B.perRun) throw new BudgetError(`This goal has used its AI limit of $${B.perRun.toFixed(2)}.`)
   if (s.day >= B.perDay) throw new BudgetError(`Today's AI limit of $${B.perDay.toFixed(2)} is used up.`)
   if (ctx.ai.monthLimit !== null && s.month >= ctx.ai.monthLimit) throw new BudgetError(monthLimitReached(ctx.ai.monthLimit))
+}
+
+/**
+ * The key or its account has a problem: a wrong or expired key, no credit, a spend limit. Every other call
+ * would fail in the same way, so the work stops like at our own limits and can go on later.
+ */
+function accountProblem(e: unknown): BudgetError | null {
+  if (!(e instanceof Anthropic.APIError)) return null
+  const known = [401, 402, 403].includes(e.status ?? 0) || /spend_limit|billing/.test(e.errorCode ?? '')
+  // An empty balance comes as a plain 400 without a code of its own, only the text tells
+  if (!known && !/credit balance|usage limits/i.test(e.apiMessage ?? '')) return null
+  return new BudgetError(`Claude does not accept our calls: "${(e.apiMessage ?? `error ${e.status}`).slice(0, 220)}" Please check the API key and its credit in the Claude Console, then try again.`)
 }
 
 interface CallInfo {
@@ -129,7 +144,7 @@ async function call(ctx: Ctx, info: CallInfo, params: Omit<Anthropic.MessageCrea
     if (info.tier === 'fast' && effort === 'low' && model.includes('haiku')) full.thinking = { type: 'disabled' }
     else full.output_config = { ...full.output_config, effort }
   }
-  const message = await ctx.ai.client.create(full)
+  const message = await ctx.ai.client.create(full).catch((e) => { throw accountProblem(e) ?? e })
   message.content ??= [] // an answer can be empty, and some servers then send no list at all
   return { message, model, cost: costOf(model, message.usage), ms: Date.now() - t0 }
 }

@@ -91,9 +91,10 @@ export const POLICY = {
   /**
    * Hard stops on AI spending, in US dollars. On Netlify's free plan the AI and the hosting share
    * 300 credits a month, $1 is 180 of them, and at zero every site of the team goes offline.
-   * So a lower stop for 30 days applies there. AI_MONTH_LIMIT in the environment changes it.
+   * So a lower stop for 30 days applies there, and AI_MONTH_LIMIT can raise it only a little.
+   * With an own Anthropic key AI_MONTH_LIMIT is the only stop for 30 days.
    */
-  aiBudget: { perRun: 0.75, perDay: 3.0, perMonthOnFreeCredits: 1.0 },
+  aiBudget: { perRun: 0.75, perDay: 3.0, perMonthOnFreeCredits: 1.0, mostOnFreeCredits: 1.2 },
 
   /** Sending is locked to people who agreed to test. */
   testers: { maxPerCampaign: 5 },

@@ -74,11 +74,13 @@ describe('lookups', () => {
 })
 
 describe('AI spending', () => {
-  it('a monthly limit protects the free hosting, an own key has none', () => {
+  it('a monthly limit protects the free hosting, with an own key it is the one that is set', () => {
     const gateway = { ANTHROPIC_API_KEY: 'x', ANTHROPIC_BASE_URL: 'https://site.example/.netlify/ai/' }
     expect(aiFromEnv(gateway).monthLimit).toBe(1)
     expect(aiFromEnv({ ...gateway, AI_MONTH_LIMIT: '0.5' }).monthLimit).toBe(0.5)
+    expect(aiFromEnv({ ...gateway, AI_MONTH_LIMIT: '3' }).monthLimit).toBe(1.2)
     expect(aiFromEnv({ ANTHROPIC_API_KEY: 'x' }).monthLimit).toBeNull()
+    expect(aiFromEnv({ ANTHROPIC_API_KEY: 'x', AI_MONTH_LIMIT: '3' }).monthLimit).toBe(3)
   })
   it('at the monthly limit no new goal starts', async () => {
     app = createApp({ db, ai: { ...townAi(), monthLimit: 1 }, env, start: async () => {} })

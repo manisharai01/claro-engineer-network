@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Db } from '../src/server/db.ts'
 import { approve, reject } from '../src/server/campaigns.ts'
@@ -192,6 +193,41 @@ describe('when things go wrong', () => {
     await work({ db, ai: townAi(), net: town() }, id)
     expect((await run(id)).status).toBe('ready')
     expect((await log()).filter((s) => s.agent === 'planner' && s.action === 'makes a plan')).toHaveLength(1)
+  })
+
+  it('stops at once when the key has no credit, says so, and goes on later', async () => {
+    await addLookup(db)
+    const id = await createRun(db, goal, 'Test')
+    const ai = townAi()
+    const answer = ai.client.create
+    let failed = 0
+    ai.client.create = async (p) => {
+      if (systemOf(p) !== ANALYST) return answer(p)
+      failed++
+      throw Anthropic.APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, undefined, new Headers())
+    }
+    await work({ db, ai, net: town() }, id)
+    const stopped = await run(id)
+    expect(stopped.status).toBe('failed')
+    expect(stopped.error).toMatch(/^Claude does not accept our calls: "Your credit balance is too low.*Claude Console/)
+    expect(failed).toBeLessThanOrEqual(ai.parallel) // not once for every business
+    await db.rows(`UPDATE runs SET status = 'queued', error = NULL WHERE id = $1`, [id])
+    await work({ db, ai: townAi(), net: town() }, id)
+    expect(await run(id)).toMatchObject({ status: 'ready', stage: 'done', error: null })
+  })
+
+  it('tells a key problem from a passing one', async () => {
+    const id = await createRun(db, goal, 'Test')
+    const say = async (status: number, type: string, message: string) => {
+      const ai = townAi()
+      ai.client.create = async () => { throw Anthropic.APIError.generate(status, { type: 'error', error: { type, message } }, undefined, new Headers()) }
+      await db.rows(`UPDATE runs SET status = 'queued', error = NULL WHERE id = $1`, [id])
+      await work({ db, ai, net: town() }, id)
+      return (await run(id)).error
+    }
+    expect(await say(401, 'authentication_error', 'API key expired')).toContain('Claude does not accept our calls: "API key expired"')
+    expect(await say(402, 'billing_error', 'Payment needed')).toContain('Claude does not accept our calls: "Payment needed"')
+    expect(await say(529, 'overloaded_error', 'Overloaded')).toMatch(/^Stopped while working on "plan"/)
   })
 
   it('keeps the leads and says so when no campaign passes the checks', async () => {
