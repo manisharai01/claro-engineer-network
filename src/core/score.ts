@@ -42,9 +42,10 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
   const flags: Flag[] = []
   const parts: ScorePart[] = []
 
-  // A website counts only when it was found to belong to this business.
+  // A website counts as a source only when it was found to belong to this business, and when our program could read it.
   const websiteOk = findings?.website?.status === 'belongs'
-  const usable = input.evidence.filter((e) => e.kind !== 'deactivated' && (e.kind !== 'website' || websiteOk))
+  const websiteRead = websiteOk && !findings?.website?.unreadable
+  const usable = input.evidence.filter((e) => e.kind !== 'deactivated' && (e.kind !== 'website' || websiteRead))
   const sources = uniq(usable.map((e) => e.sourceKey)).length
   const ids = (list: Evidence[]) => list.map((e) => e.id)
 
@@ -138,10 +139,10 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     const elsewhere = usable.filter((e) => e.kind !== 'portal' && e.data.district && !sameDistrict(e.data.district, askedDistricts))
     const points = (websiteOk ? P.websiteLive : 0) + (local.length ? P.localPin : 0)
     const why = [
-      websiteOk ? 'own website works' : findings?.website?.unreadable ? 'a website was found, but our program cannot read it' : findings?.website?.status === 'unclear' ? 'a website was found, but it may not be theirs' : 'no working website found',
+      websiteRead ? 'own website works' : websiteOk ? 'own website opens, but our program cannot read it' : findings?.website?.unreadable ? 'a website was found, but our program cannot read it' : findings?.website?.status === 'unclear' ? 'a website was found, but it may not be theirs' : 'no working website found',
       local.length ? 'registered address is local' : elsewhere.length ? `based in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}` : 'no local address found',
     ]
-    parts.push({ key: 'presence', label: 'Reachable and local', points, max: P.max, why: why.join(', '), evidenceIds: ids([...local, ...usable.filter((e) => e.kind === 'website')]) })
+    parts.push({ key: 'presence', label: 'Reachable and local', points, max: P.max, why: why.join(', '), evidenceIds: ids([...local.filter((e) => e.kind !== 'website'), ...input.evidence.filter((e) => e.kind === 'website' && websiteOk)]) })
     if (!local.length && elsewhere.length) {
       flags.push({ code: 'pin_outside', text: `Registered in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}, works here.`, serious: false })
     }
@@ -195,7 +196,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     flags.push({ code: 'one_source', text: sources === 1 ? 'Only one source knows this business.' : 'No source could be tied to this business.', serious: true })
   } else {
     // Two firms can have the same name. Something else has to say that both sources mean this one.
-    const tied = contactSources.length > 1 || findings?.addressAgreement === 'same' || websiteOk
+    const tied = contactSources.length > 1 || findings?.addressAgreement === 'same' || websiteRead
     if (!tied) flags.push({ code: 'same_name_only', text: 'The sources share only the name. No phone, email or address shows that they mean the same business.', serious: true })
     else if (!portalIsTied(usable)) flags.push({ code: 'work_by_name', text: 'The national portal lists the installations and the rating under this name, but with no phone or email that another source has too. Please check that it is the same firm.', serious: true })
     verdict = flags.some((f) => f.serious) || score < S.verifiedFrom ? 'needs_review' : 'verified'

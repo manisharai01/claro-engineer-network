@@ -18,13 +18,13 @@ export function readable(s: { source_key: string; content: string }): SavedBlock
   if (type === 'deactivated') {
     return [{
       head: ['Vendor', 'Switched off on', 'Reason', 'By', 'Phone', 'Email'],
-      rows: parseDeactivated(s.content).map((v) => [v.name, v.date, v.reason, v.by, v.phone ? maskPhone(v.phone) : '', v.email ? maskEmail(v.email) : '']),
+      rows: parseDeactivated(s.content).map((v) => [maskText(v.name), v.date, maskText(v.reason), maskText(v.by), v.phone ? maskPhone(v.phone) : '', v.email ? maskEmail(v.email) : '']),
     }]
   }
   if (/<(html|body)\b/i.test(s.content.slice(0, 3000))) {
     const { title, text } = pageWords(s.content)
     const words = text.slice(title.length).trim()
-    return [{ title, text: words.length < 40 ? 'Our program saw only the title of this website. The rest is built in the browser, so please open the original.' : maskText(words) }]
+    return [{ title: maskText(title), text: words.length < 40 ? 'Our program saw only the title of this website. The rest is built in the browser, so please open the original.' : maskText(words) }]
   }
   return listBlocks(s.content)
 }
@@ -34,10 +34,10 @@ function listBlocks(content: string): SavedBlock[] {
   const out: SavedBlock[] = []
   // An email can break at the "@". It is put together first, or it would not be shortened.
   const joined = (l: string) => l.trim().replace(/\s*~\s*@\s*|@\s*~\s*/g, '@')
-  for (const line of content.split(/\r?\n/).map((l) => maskText(joined(l))).filter(Boolean)) {
+  for (const line of content.split(/\r?\n/).map(joined).filter(Boolean)) {
     const page = /^\[page (\d+)\]$/.exec(line)
     const last = out.at(-1)
-    const lines = (cell: string) => cell.trim().replace(/\s*~\s*/g, '\n')
+    const lines = (cell: string) => maskText(cell.trim().replace(/\s*~\s*/g, '\n'))
     if (page) out.push({ title: `Page ${page[1]}` })
     else if (line.includes('|')) {
       const row = line.split('|').map(lines)

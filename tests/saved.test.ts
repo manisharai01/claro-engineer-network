@@ -22,7 +22,7 @@ describe('a saved copy on the screen', () => {
   })
 
   it('shows a PDF list page by page, as tables and lines', () => {
-    const content = '[page 1]\nList of suppliers ~ for 2023\nSl.No. | Name | Phone\n1 | HILLPEAK ~ ENERGIES | 9000000001\n[page 2]\n2 | LOTUS BAY SOLAR | lotus.bay@ ~ example.in\n'
+    const content = '[page 1]\nList of suppliers ~ for 2023\nSl.No. | Name | Phone\n1 | HILLPEAK ~ ENERGIES | 90000 ~ 00001\n[page 2]\n2 | LOTUS BAY SOLAR | lotus.bay@ ~ example.in\n'
     expect(readable({ source_key: 'tgredco_2023', content })).toEqual([
       { title: 'Page 1' }, { text: 'List of suppliers\nfor 2023' },
       { rows: [['Sl.No.', 'Name', 'Phone'], ['1', 'HILLPEAK\nENERGIES', '90••••••01']] },
@@ -34,5 +34,6 @@ describe('a saved copy on the screen', () => {
     const page = (body: string) => readable({ source_key: 'web:hillpeak.in', content: `<!DOCTYPE html><html><head><title>Hillpeak Energies</title></head><body>${body}</body></html>` })
     expect(page('<h1>Rooftop solar</h1><p>For homes and shops in Hanumakonda. Call 9000000011</p>')).toEqual([{ title: 'Hillpeak Energies', text: 'Rooftop solar\nFor homes and shops in Hanumakonda. Call 90••••••11' }])
     expect(page('<div></div>')[0]!.text).toContain('only the title of this website')
+    expect(readable({ source_key: 'web:x.in', content: '<html><head><title>Call 9000000011</title></head><body></body></html>' })[0]!.title).toBe('Call 90••••••11')
   })
 })

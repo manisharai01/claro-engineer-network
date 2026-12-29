@@ -50,6 +50,9 @@ const Finish = z.object({
 })
 
 /** The host of an address the AI wrote. "n/a" or an email address gives null. */
+/** "The website shows no phone", "does not list an address": nobody may say that about a site our program cannot read. */
+const SAYS_MISSING = /\b(?:(?:shows?|lists?|has|gives?|with) (?:no|neither)|(?:does|do)(?: not|n't) (?:show|list|give|have|mention)|without|lacks|missing)\b.*\b(?:phone|email|address|contact)|\bno (?:phone|email|address|contact)/i
+
 function siteOf(address: string): string | null {
   const text = address.trim()
   if (/[\s@]/.test(text)) return null
@@ -182,7 +185,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const linked = contact || mail
           const alike = alikeTo(site)
           if (website.status === 'belongs' && !linked && !alike) wrong.push('The website shows another name and no shared phone or email, so "belongs" is not supported.')
-          if (website.status === 'belongs' && site.titleOnly && !mail) wrong.push('Our program sees only the title of this site, so "belongs" is not supported. Answer "unclear", a person has to open it.')
+          if (website.status === 'belongs' && site.titleOnly && !linked) wrong.push('Our program sees only the title of this site, so "belongs" is not supported. Answer "unclear", a person has to open it.')
           if (website.status === 'unclear' && ((linked && alike) || (contact && mail))) wrong.push(`${alike ? 'The name fits, and a phone, an email or the address of their email leads to this site.' : 'The address of their email leads to this site, and it shows the same phone or email.'} So it is theirs: "belongs". Firms move, get new numbers or use a brand name, put such a difference in openQuestions.`)
           if (website.status === 'other_business' && contact) wrong.push('The website shows the same phone or email as the entries, so "other_business" does not fit. A firm can move or use a brand name. Answer "belongs", or "unclear" when you doubt it, and put the difference in openQuestions.')
         }
@@ -194,7 +197,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const near = invented.flatMap((n) => [...allowedNumbers].filter((x) => Math.abs(Number(x) - Number(n)) <= Number(n) * 0.1).slice(0, 1))
           wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}. ${near.length ? `Do not round, the file says ${near.join(', ')}.` : 'Leave them out.'}`)
         }
-        if (site?.titleOnly && f.summary.split(/(?<=[.!?])\s+/).some((s) => /site/i.test(s) && /\bno\b.*\b(phone|email|address|contact)/i.test(s))) wrong.push('Our program cannot see into this site, so do not write that it shows no phone, email or address. Write that a person has to open it.')
+        if (site?.titleOnly && [f.summary, ...f.openQuestions].flatMap((t) => t.split(/(?<=[.!?])\s+/)).some((s) => /\b(?:web)?site\b/i.test(s) && SAYS_MISSING.test(s))) wrong.push('Our program cannot see into this site, so do not write that it shows no phone, email or address. Write that a person has to open it.')
         wrong.push(...lintFair(`${f.summary}\n${f.addressReason}`))
         if (wrong.length) throw new Error(wrong.join(' '))
 

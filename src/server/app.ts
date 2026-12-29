@@ -19,7 +19,7 @@ import { createJob, createRun, redoCampaigns, type RunRow } from './runs.ts'
 import { readable } from './saved.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
 import { chooseLeads, leadFacts, ofThisGoal } from './store.ts'
-import { hostOf, sha, textOf } from './tools/fetch.ts'
+import { sha, textOf } from './tools/fetch.ts'
 import { parseDeactivated, parsePortalList } from '../core/portal.ts'
 import { lookupLabel } from './agents/scout.ts'
 
@@ -196,7 +196,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     if (!s) throw new C.UserError('This saved copy does not exist.', 404)
     const [state, district] = (s.label ?? '').split('|')
     return c.json({
-      id: s.id, source: sourceByKey(s.source_key)?.name ?? `Website ${hostOf(s.url)}`, place: [district, state].filter((x) => !!x).map((x) => placeName(x!)).join(', '),
+      id: s.id, source: sourceByKey(s.source_key)?.name ?? `Website ${s.source_key.replace(/^web:/, '')}`, place: [district, state].filter((x) => !!x).map((x) => placeName(x!)).join(', '),
       url: s.url, method: s.method, by: s.added_by, at: s.fetched_at, blocks: readable(s),
     })
   })

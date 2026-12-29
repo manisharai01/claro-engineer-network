@@ -106,6 +106,11 @@ describe('trust score', () => {
     const f = findings({ website: { url: 'u', status: 'unclear', reason: '', unreadable: true } })
     const r = scoreBusiness(input([portal(150, 5, 2000), stateList(), site()], { findings: f }))
     expect(r.parts.find((p) => p.key === 'presence')).toMatchObject({ points: 5, why: 'a website was found, but our program cannot read it, registered address is local' })
+    // Their email leads there, so it is theirs. But a page nobody could read is no second source.
+    const own = findings({ website: { url: 'u', status: 'belongs', reason: '', unreadable: true } })
+    const only = scoreBusiness(input([portal(150, 5, 2000), site({ phones: ['9000000001'] })], { findings: own }))
+    expect(only.verdict).toBe('not_enough_evidence')
+    expect(only.parts.find((p) => p.key === 'presence')!.why).toContain('own website opens, but our program cannot read it')
   })
 
   it('a website counts only when it really belongs to the business', () => {

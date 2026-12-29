@@ -249,6 +249,7 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
 describe('small things that must not go wrong', () => {
   it('shortens phones and emails in quotes', () => {
     expect(maskText('sales.team@hillpeak.inservice.team@hillpeak.in')).toBe('sa••@hi••@hillpeak.in')
+    expect(maskText('Office 09000000011, 0870-2444646')).toBe('Office 90••••••11, 0870-2444646')
     expect(maskText('Call 90000 00011 or +91 9000000012, info@lake.in, boss[at]lake[dot]in')).toBe('Call 90••••••11 or 90••••••12, in••@lake.in, bo••[at]lake[dot]in')
     expect(maskText('Hanumakonda 506001, 237 installations, 1-2-345')).toBe('Hanumakonda 506001, 237 installations, 1-2-345')
   })
