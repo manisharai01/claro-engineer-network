@@ -1,13 +1,55 @@
-import { cleanEmail, cleanPhone } from '../../core/match.ts'
-import type { FoundBusiness } from '../../shared/types.ts'
+import type { FoundBusiness } from '../shared/types.ts'
+import { cleanEmail, cleanPhone } from './match.ts'
 
 /**
- * Reads text a person copied from the PM Surya Ghar portal. The portal does not let programs in,
- * so this part is done by hand and labelled that way. The portal prints one label per line, which
+ * Reads what a person saved or copied from the PM Surya Ghar portal. The portal does not let programs in,
+ * so this part is done by hand and labelled that way. The portal prints a label before every value, which
  * plain code reads without mistakes, so no AI is used here.
  */
 
 const LABELS = /^(contact|view|shortlist vendor|select vendor|e-?mail\(s\)|contact number\(s\)|rating|no\.? of installations|total installed capacity.*|load more|filters|state|district|apply|brand name.*|search.*|select brand|website)$/i
+
+/* ---------- Saved pages ---------- */
+
+const SIGNS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+const readSigns = (s: string) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (all, dec, hex, name) =>
+  dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : SIGNS[name.toLowerCase()] ?? all)
+
+/** Every piece of text in a part of a page. */
+const pieces = (html: string) => html.split(/<[^>]*>/).map((t) => readSigns(t).replace(/\s+/g, ' ').trim()).filter(Boolean)
+
+/** One card in the form that parsePortalList reads. The name of the contact person is left out, nobody needs it here. */
+function cardText(card: string[]): string {
+  const after = (label: RegExp) => {
+    const at = card.findLastIndex((x) => label.test(x))
+    const rest = at < 0 ? [] : card.slice(at + 1)
+    const end = rest.findIndex((x) => LABELS.test(x))
+    return end < 0 ? rest : rest.slice(0, end)
+  }
+  const number = (label: RegExp) => after(label).find((x) => /^[\d,.]+$/.test(x)) ?? ''
+  return [
+    card[0]!, 'CONTACT', 'E-MAIL(S)', after(/^e-?mail\(s\)$/i).join(', '), 'CONTACT NUMBER(S)', after(/^contact number\(s\)$/i).join(', '),
+    'RATING', ...after(/^rating$/i).slice(0, 2), 'TOTAL INSTALLED CAPACITY (kWp)', number(/^total installed capacity/i), 'NO. OF INSTALLATIONS', number(/^no\.? of installations$/i),
+  ].filter(Boolean).join('\n')
+}
+
+/** A browser that saves everything in one file (.mhtml) writes it in "quoted-printable". */
+const unpacked = (file: string) => !/^Content-Transfer-Encoding: quoted-printable/im.test(file) ? file
+  : new TextDecoder().decode(Uint8Array.from(file.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), (c) => c.charCodeAt(0)))
+
+/**
+ * The text of a file a person chose. The portal opens one card at a time and its names cannot be selected,
+ * so copying the page loses most of it. The page saved with Ctrl+S has every card, also the closed ones.
+ */
+export function textOfFile(file: string): string {
+  if (!/<html\b|^MIME-Version:/im.test(file.slice(0, 5000))) return file
+  const html = unpacked(file).replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/gi, '')
+  const cards = html.split(/<p-accordion(?:tab|-panel)\b[^>]*>/i).slice(1).map((c) => pieces(c.split(/<\/p-accordion/i)[0]!)).filter((c) => c.length)
+  if (cards.length) return cards.map(cardText).join('\n\n')
+  return [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((row) => pieces(row[1]!).join('\n')).join('\n')
+}
+
+/* ---------- The lists ---------- */
 
 export function parsePortalList(text: string, district: string): FoundBusiness[] {
   const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean)

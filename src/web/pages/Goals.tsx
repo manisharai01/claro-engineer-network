@@ -3,7 +3,7 @@ import { api, post } from '../api.ts'
 import type { RunLine, SourceInfo } from '../types.ts'
 import { Button, day, go, Link, list, Loading, Pill, place, usd, useLoad } from '../ui.tsx'
 
-const EXAMPLES = ['Find 20 reliable solar installers near Warangal and get them to join us.', 'Find 15 experienced rooftop solar firms in Nizamabad district.', 'We need 10 dependable solar contractors around Nashik.']
+const EXAMPLES = [(d: string) => `Find 20 reliable solar installers near ${d} and get them to join us.`, (d: string) => `Find 15 experienced rooftop solar firms in ${d} district.`, (d: string) => `We need 10 dependable solar contractors around ${d}.`]
 
 export function statusPill(r: { status: string; drafts?: number }) {
   if (r.status === 'ready') return r.drafts ? <Pill tone="warn">Waiting for approval</Pill> : <Pill tone="good">Ready</Pill>
@@ -13,16 +13,18 @@ export function statusPill(r: { status: string; drafts?: number }) {
 }
 
 export default function Goals({ ready }: { ready: boolean }) {
-  const { data, error } = useLoad<{ runs: RunLine[]; sources: SourceInfo[]; ai: { month: number; limit: number | null } }>(() => api('/runs'), [])
+  const { data, error } = useLoad<{ runs: RunLine[]; listsFor: string[]; sources: SourceInfo[]; ai: { month: number; limit: number | null } }>(() => api('/runs'), [])
   const [goal, setGoal] = useState('')
   const [down, setDown] = useState<string[]>([])
   const start = async () => { const r = await post<{ id: number }>('/runs', { goal, pretendDown: down }); go(`/goals/${r.id}/log`) }
+  const places = data?.listsFor.map(place) ?? []
   return (
     <>
       <section className="card start">
         <h1><label htmlFor="goal">Who are we looking for?</label></h1>
-        <textarea id="goal" rows={3} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={EXAMPLES[0]} maxLength={400} />
-        <div className="chips" aria-label="Examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => setGoal(x)}>{x}</button>)}</div>
+        <textarea id="goal" rows={3} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={EXAMPLES[0]!('Warangal')} maxLength={400} />
+        {data && <div className="chips" role="group" aria-label="Examples">{(places.length ? places : ['Warangal']).slice(0, 3).map((p, i) => EXAMPLES[i]!(p)).map((x) => <button key={x} type="button" className="chip" onClick={() => setGoal(x)}>{x}</button>)}</div>}
+        {data && <p className="muted small">{places.length ? `The vendor list of the national solar portal is saved for ${list(places)}. Other districts work too` : 'No vendor list of the national solar portal is saved yet. A goal works without it'}, but the AI can verify more when <Link to="/lookups">the list of the district is saved first</Link>. That takes about 3 minutes.</p>}
         <details>
           <summary>Test option: pretend a source is down</summary>
           <p className="muted small">Shows how the run recovers. It uses our last copy or the Internet Archive, and goes on without the source if neither exists.</p>

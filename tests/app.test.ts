@@ -175,7 +175,7 @@ describe('AI spending', () => {
     const cookie = await loginAs('review-test')
     const goal = 'Find 8 reliable solar installers near Hanumakonda.'
     await db.rows(`INSERT INTO steps (agent, action, summary, cost_usd, created_at) VALUES ('planner', 'x', 'x', 5, now() - interval '31 days'), ('planner', 'x', 'x', 0.9, now() - interval '3 days')`)
-    expect((await call('/runs', { cookie })).json.ai).toEqual({ month: 0.9, limit: 1 })
+    expect((await call('/runs', { cookie })).json).toMatchObject({ ai: { month: 0.9, limit: 1 }, listsFor: [] })
     expect((await call('/runs', { cookie, body: { goal } })).status).toBe(200)
     await db.rows(`INSERT INTO steps (agent, action, summary, cost_usd) VALUES ('planner', 'x', 'x', 0.1)`)
     expect((await call('/runs', { cookie, body: { goal } })).json.error).toContain('$1.00 for 30 days')
@@ -187,6 +187,7 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     const cookie = await loginAs('review-test')
     expect((await call('/lookups', { cookie, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText(), day: '2026-12-20' } })).json).toEqual({ read: 10, unit: 'vendors' })
     const { id } = (await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda and get them to join us.' } })).json
+    expect((await call('/runs', { cookie })).json.listsFor).toEqual(['HANUMAKONDA'])
     expect((await call('/runs', { cookie, body: { goal: 'Another goal at the same time please' } })).status).toBe(409)
     await busy
     expect((await call(`/runs/${id}`, { cookie })).json).toMatchObject({ run: { status: 'ready', stage: 'done' }, counts: { picked: 8 } })

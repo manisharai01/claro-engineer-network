@@ -3,7 +3,7 @@ import { cleanEmail, findMatch, isWeakName, nameKey, type Known, type MatchResul
 import { districtInstalls, scoreBusiness } from '../core/score.ts'
 import { json, type Query } from './db.ts'
 import type { Ctx } from './llm.ts'
-import { parseDeactivated } from './tools/portal.ts'
+import { parseDeactivated } from '../core/portal.ts'
 import { sha } from './tools/fetch.ts'
 
 /** Saves what the readers found and ties records from different sources to one business. */

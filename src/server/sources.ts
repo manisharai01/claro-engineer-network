@@ -35,10 +35,10 @@ export const SOURCES: Source[] = [
     covers: 'Vendors registered on the national rooftop solar portal, with installations per district and customer ratings',
     asOf: 'live',
     steps: [
-      'Open the page and pick the state and the district.',
-      'Press Apply, then "Load More" until the installation counts are small.',
-      'Open the first cards to see phone and email, then select all text on the page and copy it.',
-      'Paste it here.',
+      'Open the page on a computer, pick the state and the district and press Apply.',
+      'Press "Load More" at the end of the list until the installation counts are small. 60 vendors are enough.',
+      'Save the page with Ctrl+S (Mac: Cmd+S), type "Webpage, Complete". Copying does not work, the page does not give out the names.',
+      'Choose the saved file here.',
     ],
   },
   {
@@ -51,7 +51,11 @@ export const SOURCES: Source[] = [
     url: 'https://pmsuryaghar.gov.in/#/list-of-deactivated-vendors',
     covers: 'Vendors that were switched off on the national portal, with date and reason',
     asOf: 'live',
-    steps: ['Open the page and search for the state name.', 'Select the table, copy it and paste it here.'],
+    steps: [
+      'Open the page and choose 100 rows at the bottom right.',
+      'Search for the power company of the state, for example MSEDCL or TGNPDCL. Select the table, copy it and paste it here.',
+      'Search for the name of the state too and paste that result below. The list uses both names.',
+    ],
   },
   {
     key: 'tgredco_2023',

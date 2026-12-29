@@ -19,7 +19,7 @@ import { createJob, createRun, redoCampaigns, type RunRow } from './runs.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
 import { chooseLeads, leadFacts } from './store.ts'
 import { sha, textOf } from './tools/fetch.ts'
-import { parseDeactivated, parsePortalList } from './tools/portal.ts'
+import { parseDeactivated, parsePortalList } from '../core/portal.ts'
 import { lookupLabel } from './agents/scout.ts'
 
 /** The web interface. It only checks input and rights, the work is done in the files next to it. */
@@ -124,7 +124,9 @@ export function createApp({ db, ai, env, start }: AppDeps) {
          (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'draft') AS drafts,
          (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'approved') AS approved
        FROM runs r ORDER BY r.id DESC LIMIT 50`)
-    return c.json({ runs: rows, sources: SOURCES.map((s) => ({ key: s.key, name: s.name, access: s.access })), ai: { month: (await spent(db, null)).month, limit: ai.monthLimit } })
+    // The portal list says who has finished installations in a district. Where it is saved, a goal finds the most.
+    const lists = await db.rows<{ label: string }>(`SELECT label FROM snapshots WHERE method = 'hand' AND source_key = ANY($1) GROUP BY label ORDER BY max(id) DESC`, [SOURCES.filter((s) => s.type === 'portal').map((s) => s.key)])
+    return c.json({ runs: rows, listsFor: lists.map((l) => l.label.split('|')[1]), sources: SOURCES.map((s) => ({ key: s.key, name: s.name, access: s.access })), ai: { month: (await spent(db, null)).month, limit: ai.monthLimit } })
   })
   app.post('/runs', async (c) => {
     const f = await body(c, z.object({ goal: z.string().trim().min(10, 'Please write a full sentence, for example "Find 20 reliable solar installers near Warangal".').max(400, 'Please keep it under 400 characters.'), pretendDown: z.array(z.string()).max(6).default([]) }))
@@ -284,7 +286,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
   // Hand lookups, and files of lists that do not open from where this server stands
   const FILE_STEPS = ['Open the link on your own computer and save the PDF.', 'Choose the saved file here. The next goal uses it when the site does not answer.']
   app.get('/lookups', async (c) => c.json({
-    sources: SOURCES.filter((s) => s.type !== 'register').map((s) => ({ key: s.key, name: s.name, url: s.url, steps: s.steps ?? FILE_STEPS, perDistrict: s.type === 'portal', file: s.type === 'pdf', states: s.states })),
+    sources: SOURCES.filter((s) => s.type !== 'register').map((s) => ({ key: s.key, name: s.name, url: s.url, steps: s.steps ?? FILE_STEPS, perDistrict: s.type === 'portal', kind: s.type === 'pdf' ? 'pdf' : s.type === 'portal' ? 'page' : 'text', states: s.states })),
     states: STATES, districts: DISTRICTS,
     saved: await db.rows('SELECT id, source_key, label, added_by, fetched_at, length(content) AS size FROM snapshots WHERE method = \'hand\' ORDER BY id DESC LIMIT 60'),
   }))
@@ -310,7 +312,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
       read = { read: text.match(/^\[page \d+\]$/gm)?.length ?? 1, unit: 'pages' }
     } else {
       read = { read: portal ? parsePortalList(text, f.district).length : parseDeactivated(text).length, unit: 'vendors' }
-      if (!read.read) throw new C.UserError('No vendor could be read from this text. Please copy the whole page again.')
+      if (!read.read) throw new C.UserError('No vendor could be read from this. Please follow the steps for this source once more.')
     }
     await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label, added_by, fetched_at) VALUES ($1, $2, $3, $4, 'hand', $5, $6, COALESCE($7::timestamptz, now()))`,
       [s.key, s.url, text.replaceAll('\u0000', ''), sha(text), lookupLabel(f.state, portal ? f.district : ''), c.get('user').name, f.day ?? null])
