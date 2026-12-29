@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { LEARNER } from '../../../prompts/learner.ts'
-import { checkOffer, describeOffer } from '../../core/limits.ts'
+import { checkOffer, describeOffer, possibleAmounts, rupees } from '../../core/limits.ts'
+import { amountsIn } from '../../core/lint.ts'
 import { POLICY } from '../../shared/policy.ts'
 import type { CampaignText, Messages, OfferLine } from '../../shared/types.ts'
 import { json } from '../db.ts'
@@ -62,14 +63,22 @@ export async function learn(ctx: Ctx, campaignId: number): Promise<{ id: number;
       agent: 'learner', action: 'looks at the results', tier: 'smart', effort: 'low', maxTokens: 6000, schema: Answer, system: LEARNER, user: describe(c, results) + hint,
       summary: (x) => (x as z.infer<typeof Answer>).suggestions.map((s) => `${s.change}: ${s.what}`).join(' | '),
     })
-    const wrong = a.suggestions.flatMap((s) => (s.because.match(/\d+/g) ?? []).filter((n) => !allowed.has(n)))
+    const problems = (s: Suggestion) => {
+      const amounts = amountsIn(`${s.what}\n${s.because}`)
+      const counts = (s.because.match(/\d[\d,]*/g) ?? []).map((n) => n.replaceAll(',', '')).filter((n) => !amounts.includes(Number(n)))
+      return [
+        ...counts.filter((n) => !allowed.has(n)).map((n) => `${n} is not in the results.`),
+        ...amounts.filter((n) => !possibleAmounts().includes(n)).map((n) => `${rupees(n)} is not possible with the offer list.`),
+      ]
+    }
+    const wrong = a.suggestions.flatMap(problems)
     if (!wrong.length || attempt === 2) {
-      const suggestions = a.suggestions.filter((s) => (s.because.match(/\d+/g) ?? []).every((n) => allowed.has(n))).slice(0, 3)
-      if (!suggestions.length) throw new AiAnswerError('The AI gave reasons with numbers that are not in the results.')
+      const suggestions = a.suggestions.filter((s) => !problems(s).length).slice(0, 3)
+      if (!suggestions.length) throw new AiAnswerError('The AI gave only suggestions with wrong numbers. Please ask again.')
       const row = await ctx.db.one<{ id: number }>('INSERT INTO insights (campaign_id, results, suggestions) VALUES ($1, $2::jsonb, $3::jsonb) RETURNING id', [campaignId, json(results), json(suggestions)])
       return { id: row!.id, results, suggestions }
     }
-    hint = `\n\nYour last answer used numbers that are not in the results: ${wrong.join(', ')}. Use only the numbers above.`
+    hint = `\n\nYour last answer had wrong numbers: ${wrong.join(' ')} Use only the numbers above and the amounts of the offer list.`
   }
   throw new AiAnswerError('unreachable')
 }
@@ -91,7 +100,7 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
   for (let attempt = 1; attempt <= 3; attempt++) {
     const n = await askJson(ctx, {
       agent: 'campaign', action: 'writes the next version', tier: 'smart', effort: 'medium', maxTokens: 12_000, schema: Next, system: systemPrompt,
-      user: `${describe(c, results)}\nRegional first message: ${c.texts.regional.first}\nRegional follow-up: ${c.texts.regional.followup}\nPlaces: ${c.places}\n\nWrite the next version of this one campaign for the same segment. The manager picked these changes:\n${picked.map((p) => `- ${p.change}: ${p.what}`).join('\n')}\nKeep everything else as it is. There are no tools here, answer in the given form.${hint}`,
+      user: `${describe(c, results)}\nRegional first message: ${c.texts.regional.first}\nRegional follow-up: ${c.texts.regional.followup}\nPlaces: ${c.places}\n\nWrite the next version of this one campaign for the same segment. The manager picked these changes:\n${picked.map((p) => `- ${p.change}: ${p.what}`).join('\n')}\nKeep everything else as it is. There are no tools and no segments here. Answer with this one campaign: angle, whyItFits, offer, places, english and regional, each of the two with first and followup.${hint}`,
       summary: (x) => `New draft for "${c.name}": ${(x as z.infer<typeof Next>).angle}`,
     })
     const texts: CampaignText = { english: n.english, regional: n.regional }
@@ -105,7 +114,8 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
       return insertCampaign(ctx, c.run_id, c.language, { segment: { name: c.name, rule: { all: [] }, reason: '' }, angle: n.angle, whyItFits: n.whyItFits, offer: n.offer, places: n.places, texts, back, parentId: c.id }, c.segment_id)
     }
     await logStep(ctx.db, ctx.runId, { agent: 'campaign', action: 'is stopped by the checks', status: 'warn', summary: problems.join(' ') })
-    hint = `\n\nYour last version was not accepted: ${problems.join(' ')}`
+    // It sees what it wrote. Without that every new try loses something else
+    hint = `\n\nYour last version:\n${JSON.stringify(n)}\n\nIt was not accepted: ${problems.join(' ')} Correct only this and answer with the whole campaign again.`
   }
   throw new AiAnswerError('The next version did not pass the checks after 3 tries.')
 }

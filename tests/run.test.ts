@@ -5,7 +5,7 @@ import { sourceByKey } from '../src/server/sources.ts'
 import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
 import { ANALYST } from '../prompts/analyst.ts'
 import { fakeAi, newDb, systemOf, userOf, type Script } from './helpers/fakes.ts'
-import { addLookup, campaignCall, PLAN, portalText, town, townAi, VENDORS } from './helpers/town.ts'
+import { addLookup, campaignCall, PLAN, portalText, SMALL, town, townAi, VENDORS } from './helpers/town.ts'
 
 let db: Db
 beforeEach(async () => { db = await newDb() })
@@ -83,6 +83,15 @@ describe('what the program does not leave to the AI', () => {
     expect((await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM evidence WHERE source_key = 'udyam'`))!.n).toBe(VENDORS.filter((v) => v.register).length)
   })
 
+  it('does not accept the same offer for two groups', async () => {
+    await addLookup(db)
+    const id = await createRun(db, goal, 'Test')
+    const campaign: Script = (_, turn) => ({ calls: [[campaignCall(), campaignCall({ ...SMALL, offer: [{ item: 'referral_bonus', qty: 2 }, { item: 'faster_payment', qty: 1 }] }), campaignCall(SMALL)][turn - 1] ?? { name: 'done', input: {} }] })
+    await work({ db, ai: townAi({ campaign }), net: town() }, id)
+    expect((await log()).some((s) => s.status === 'warn' && s.summary.includes('"Busy firms" already has the same offer'))).toBe(true)
+    expect((await db.rows<{ name: string }>('SELECT s.name FROM campaigns c JOIN segments s ON s.id = c.segment_id ORDER BY c.id')).map((s) => s.name)).toEqual(['Busy firms', 'Growing firms'])
+  })
+
   it('only lets the analyst open addresses from the entries, and compares the phone itself', async () => {
     await addLookup(db)
     const site = { url: 'https://hillpeak.in', status: 'other_business', reason: 'Another address.' }
@@ -97,8 +106,8 @@ describe('what the program does not leave to the AI', () => {
       return fakeAi(() => [
         { calls: [{ name: 'open_website', input: { url: 'https://hilpeak.in' } }] }, // one letter is missing
         finish({}), // a known website was not opened
-        { calls: [{ name: 'open_website', input: { url: 'hillpeak.in' } }] },
-        finish({ website: site }), // the site shows the same phone
+        { calls: [{ name: 'open_website', input: { url: 'www.hillpeak.in' } }] }, // this site exists only without www
+        finish({ website: site, summary: 'Over 400 installations.' }), // the site shows the same phone, and 420 was rounded
         finish({ website: { ...site, status: 'belongs' } }),
       ][turn] as ReturnType<Script>).client.create(p)
     } } }
@@ -108,6 +117,7 @@ describe('what the program does not leave to the AI', () => {
     expect(refused).toMatch(/"https:\/\/hilpeak\.in" is not in the file/)
     expect(refused).toMatch(/Open hillpeak\.in first/)
     expect(refused).toMatch(/same phone or email as the entries/)
+    expect(refused).toMatch(/not in the file: 400\. Do not round, the file says 420/)
     const lead = await db.one<{ findings: { website: { status: string }; lookalikes: unknown[] } }>(`SELECT l.findings FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies'`)
     expect(lead!.findings).toMatchObject({ website: { status: 'belongs' }, lookalikes: [] })
     // The file says itself what can be compared

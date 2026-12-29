@@ -176,7 +176,10 @@ export async function joinView(db: Db, tok: string): Promise<JoinView> {
   }
 }
 
-export const markOpened = (db: Db, tok: string) => db.rows('UPDATE testers SET opened_at = COALESCE(opened_at, now()) WHERE token = $1', [tok])
+/** Who has the page open did get the message, also when nobody pressed "Copy message" for it. */
+const ARRIVED = 'sent_at = COALESCE(sent_at, now()), opened_at = COALESCE(opened_at, now())'
+
+export const markOpened = (db: Db, tok: string) => db.rows(`UPDATE testers SET ${ARRIVED} WHERE token = $1`, [tok])
 
 export const JoinForm = z.object({
   name: z.string().trim().min(2, 'Please write your name.').max(60).regex(/^\D+$/, 'Please write only your name here, no numbers.'),
@@ -219,7 +222,7 @@ export async function join(db: Db, tok: string, f: z.infer<typeof JoinForm>): Pr
       await give(m.id, 'joined', POLICY.points.joined)
       if (f.years !== null && f.skills.length) await give(m.id, 'profile', POLICY.points.profileComplete)
       if (friend) await give(friend.id, 'referral', POLICY.points.referralJoined)
-      await q.rows('UPDATE testers SET joined_at = now(), opened_at = COALESCE(opened_at, now()), declined_at = NULL, decline_reason = NULL WHERE id = $1', [t.id])
+      await q.rows(`UPDATE testers SET joined_at = now(), ${ARRIVED}, declined_at = NULL, decline_reason = NULL WHERE id = $1`, [t.id])
       return code
     })
   } catch (e) {
@@ -230,7 +233,7 @@ export async function join(db: Db, tok: string, f: z.infer<typeof JoinForm>): Pr
 }
 
 export async function decline(db: Db, tok: string, reason: (typeof REASONS)[number]): Promise<void> {
-  const t = await db.one('UPDATE testers SET declined_at = now(), decline_reason = $2 WHERE token = $1 AND joined_at IS NULL RETURNING id', [tok, reason])
+  const t = await db.one(`UPDATE testers SET declined_at = now(), ${ARRIVED}, decline_reason = $2 WHERE token = $1 AND joined_at IS NULL RETURNING id`, [tok, reason])
   if (!t) throw new UserError('This link does not work any more.', 404)
 }
 

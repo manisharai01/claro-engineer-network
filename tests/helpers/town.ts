@@ -95,7 +95,7 @@ export const campaignCall = (over: Record<string, unknown> = {}) => ({
     whyItFits: 'These firms already have work. Waiting for money is their problem.', english: ENGLISH, regional: TELUGU, ...over,
   },
 })
-const SMALL = { segmentName: 'Growing firms', rule: { all: [{ field: 'installs', op: '<', value: 100 }] }, segmentReason: 'They are new and need a good start.', angle: 'A good start: training and a kit.', whyItFits: 'These firms have finished few jobs. Paperwork and tools are what they lack.', offer: [{ item: 'training', qty: 1 }, { item: 'joining_kit', qty: 1 }], places: 30, english: ENGLISH_SMALL, regional: TELUGU_SMALL }
+export const SMALL = { segmentName: 'Growing firms', rule: { all: [{ field: 'installs', op: '<', value: 100 }] }, segmentReason: 'They are new and need a good start.', angle: 'A good start: training and a kit.', whyItFits: 'These firms have finished few jobs. Paperwork and tools are what they lack.', offer: [{ item: 'training', qty: 1 }, { item: 'joining_kit', qty: 1 }], places: 30, english: ENGLISH_SMALL, regional: TELUGU_SMALL }
 
 export const PLAN = {
   ok: true, reason: null, state: 'Telangana', districts: ['Hanamkonda'], count: 8, searchWords: ['solar'],

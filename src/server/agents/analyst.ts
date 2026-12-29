@@ -93,6 +93,17 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
   const sites = new Map<string, SiteReport>()
   const failed = new Set<string>()
   const allowedNumbers = new Set(numbersIn(file))
+  /** What the AI gets to see of a website: never the page itself, only how it compares with the entries. */
+  const compared = (s: SiteReport) => {
+    const r = s.record
+    const out = {
+      company_name_on_site: r.name, name_similarity: Number(similarity(r.name, b.name).toFixed(2)),
+      same_phone: r.phones.some((p) => b.phones.includes(p)), same_email: r.emails.some((e) => b.emails.includes(e)),
+      address_on_site: r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
+    }
+    numbersIn(JSON.stringify(out)).forEach((n) => allowedNumbers.add(n))
+    return out
+  }
 
   const tools = [
     ...(!canOpen.size && searchIsOff(ctx) ? [] : [tool({
@@ -102,21 +113,17 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
       run: async ({ url }) => {
         const host = siteOf(url)
         if (!host || !canOpen.has(host)) throw new Error(`"${url}" is not in the file or in a search result. ${canOpen.size ? `You can open: ${[...canOpen].join(', ')}.` : 'No website is known yet.'}`)
+        if (sites.has(host)) return compared(sites.get(host)!)
+        const given = /^https?:\/\//i.test(url) ? url : `https://${url}`
+        const twin = given.includes('//www.') ? given.replace('//www.', '//') : given.replace('//', '//www.')
         try {
-          const s = await readWebsite(ctx, url, plan.state, net).catch((e) => {
-            // Some small sites exist only with www in front
-            if (e instanceof SourceDown && /does not exist/.test(e.message) && !/\/\/www\./.test(url)) return readWebsite(ctx, `https://www.${host}`, plan.state, net)
+          const s = await readWebsite(ctx, given, plan.state, net).catch((e) => {
+            // Some small sites exist only with www in front, others only without
+            if (e instanceof SourceDown && /does not exist|answered 404/.test(e.message)) return readWebsite(ctx, twin, plan.state, net)
             throw e
           })
           sites.set(host, s)
-          const r = s.record
-          const out = {
-            company_name_on_site: r.name, name_similarity: Number(similarity(r.name, b.name).toFixed(2)),
-            same_phone: r.phones.some((p) => b.phones.includes(p)), same_email: r.emails.some((e) => b.emails.includes(e)),
-            address_on_site: r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
-          }
-          numbersIn(JSON.stringify(out)).forEach((n) => allowedNumbers.add(n))
-          return out
+          return compared(s)
         } catch (e) {
           if (e instanceof SourceDown || e instanceof NotAllowed) {
             failed.add(host)
@@ -151,7 +158,10 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
         const site = host ? sites.get(host) : undefined
         if (site?.record.address) withAddress.add('website')
         if (withAddress.size < 2 && f.addressAgreement !== 'only_one') wrong.push(`Only ${withAddress.size} source gives an address, so addressAgreement must be "only_one".`)
-        if (withAddress.size >= 2 && f.addressAgreement === 'only_one') wrong.push(`${withAddress.size} sources give an address. Compare them.`)
+        if (withAddress.size >= 2 && f.addressAgreement === 'only_one') {
+          const seen = [...evidence.map((e) => ({ from: e.sourceName, address: e.data.address })), { from: 'website', address: site?.record.address }].filter((x) => x.address)
+          wrong.push(`${withAddress.size} sources give an address, so "only_one" does not fit. Compare ${seen.map((x) => `${x.from}: "${x.address}"`).join(' with ')} and answer "same", "different" or "unclear".`)
+        }
         if (host && !site && !failed.has(host)) wrong.push(`You judged ${host} without opening it.`)
         const unseen = fromEntries.map((h) => h.toLowerCase()).filter((h) => !sites.has(h) && !failed.has(h))
         if (unseen.length && website?.status !== 'belongs') wrong.push(`Open ${unseen.join(' and ')} first.`)
@@ -161,19 +171,23 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const linked = contact || b.emails.some((e) => websiteFromEmail(e) === host)
           const alike = similarity(r.name, b.name) >= 0.6
           if (website.status === 'belongs' && !linked && !alike) wrong.push('The website shows another name and no shared phone or email, so "belongs" is not supported.')
-          if (website.status === 'other_business' && contact) wrong.push('The website shows the same phone or email as the entries, so it is not another business. An office can move.')
+          if (website.status === 'other_business' && contact) wrong.push('The website shows the same phone or email as the entries, so "other_business" does not fit. A firm can move or use a brand name. Answer "belongs", or "unclear" when you doubt it, and put the difference in openQuestions.')
         }
         if (website && failed.has(host!) && !site && website.status !== 'down') wrong.push(`${host} could not be opened, so its status is "down".`)
         for (const o of others) if (!lookalikes.some((l) => l.id === o.id)) wrong.push(`Say something about record ${o.id} "${o.name}" in lookalikes.`)
         const invented = numbersIn(f.summary).filter((n) => !allowedNumbers.has(n))
-        if (invented.length) wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}.`)
+        if (invented.length) {
+          // "Over 230" for 232 is the usual reason, so the right number is named
+          const near = invented.flatMap((n) => [...allowedNumbers].filter((x) => Math.abs(Number(x) - Number(n)) <= Number(n) * 0.1).slice(0, 1))
+          wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}. ${near.length ? `Do not round, the file says ${near.join(', ')}.` : 'Leave them out.'}`)
+        }
         if (/\b(fraud|fake|scam|cheat)/i.test(f.summary + f.addressReason)) wrong.push('Do not accuse anyone. Describe the mismatch.')
         if (wrong.length) throw new Error(wrong.join(' '))
 
         const findings: AnalystFindings = { ...f, website, lookalikes }
         if (site && website) {
           await saveEvidence(ctx.db, b.id, { sourceKey: `web:${hostOf(site.url)}`, sourceName: 'Own website', kind: 'website', url: site.url, method: site.method, snapshotId: site.snapshotId }, site.record, 'ai')
-          if (website.status === 'belongs') await ctx.db.rows('UPDATE businesses SET website = $2 WHERE id = $1', [b.id, site.url])
+          if (website.status === 'belongs') await ctx.db.rows('UPDATE businesses SET website = $2 WHERE id = $1', [b.id, site.record.website])
         }
         for (const l of findings.lookalikes.filter((x) => x.same === 'yes')) {
           if (await mergeBusinesses(ctx, b.id, l.id)) {

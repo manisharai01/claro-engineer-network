@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { BACK_TRANSLATE, campaignPrompt } from '../../../prompts/campaign.ts'
 import { checkOffer, describeOffer, maxMembersFor, rupees } from '../../core/limits.ts'
 import { lintClaims, lintMessage, lintPromises } from '../../core/lint.ts'
-import { applyRule, assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
+import { assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
 import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
 import { listOf, type CampaignText, type LeadFacts, type Messages, type OfferLine, type SegmentRule } from '../../shared/types.ts'
 import { json, type Query } from '../db.ts'
@@ -105,18 +105,23 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
   // A second try after a crash starts clean, but never touches what a person decided on
   await ctx.db.rows(`DELETE FROM segments s WHERE run_id = $1 AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.segment_id = s.id AND c.status <> 'draft')`, [runId])
 
-  const saved: { id: number; name: string; rule: SegmentRule }[] = []
-  const membersOf = (rule: SegmentRule) => assignSegments([...saved.map((s) => ({ rule: s.rule })), { rule }], leads).at(-1)!.members
+  const saved: { id: number; name: string; rule: SegmentRule; offer: string }[] = []
+  const offerKey = (offer: OfferLine[]) => offer.map((o) => `${o.qty} ${o.item}`).sort().join(', ')
+  const groupsWith = (rule: SegmentRule) => assignSegments([...saved.map((s) => ({ rule: s.rule })), { rule }], leads)
+  const membersOf = (rule: SegmentRule) => groupsWith(rule).at(-1)!.members
 
   const tools = [
     tool({
       name: 'try_segment',
-      description: 'Shows how many of the picked businesses a rule catches and what they look like. Businesses that already belong to a saved segment are not counted.',
+      description: 'Shows how many of the picked businesses a rule catches and what they look like. It saves nothing. Businesses of a segment whose campaign is already saved are not counted.',
       input: z.object({ rule: Rule }),
       run: async ({ rule }) => {
         const errors = ruleErrors(rule)
         if (errors.length) throw new Error(errors.join(' '))
-        return { rule: ruleInWords(rule), ...groupFacts(membersOf(rule)), still_without_a_segment: leads.length - saved.reduce((n, s) => n + applyRule(s.rule, leads).length, 0) - membersOf(rule).length }
+        return {
+          rule: ruleInWords(rule), ...groupFacts(membersOf(rule)),
+          segments_saved_so_far: saved.map((s) => s.name), without_a_segment_after_this_one: leads.length - groupsWith(rule).reduce((n, g) => n + g.members.length, 0),
+        }
       },
     }),
     tool({
@@ -144,6 +149,8 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
         const members = problems.length ? [] : membersOf(c.rule)
         if (!problems.length && members.length < C.minSegmentSize) problems.push(`This segment has ${members.length} businesses, it needs ${C.minSegmentSize}.`)
         problems.push(...checkOffer(c.offer, c.places, await plannedSpend(ctx.db, runId)).errors)
+        const twin = saved.find((s) => s.offer === offerKey(c.offer))
+        if (twin) problems.push(`"${twin.name}" already has the same offer. A group of its own makes sense only when it needs something else. Choose the offer for what this group lacks, or group the businesses in another way.`)
         const texts: CampaignText = { english: c.english, regional: c.regional }
         problems.push(...textProblems(texts, lang, c.offer, null))
         let back: Messages | null = null
@@ -153,7 +160,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
         }
         if (problems.length) throw new Error(`"${c.segmentName}" is not saved. Fix this and save again: ${problems.join(' ')}`)
         const id = await insertCampaign(ctx, runId, plan.language, { segment: { name: c.segmentName, rule: c.rule, reason: c.segmentReason }, angle: c.angle, whyItFits: c.whyItFits, offer: c.offer, places: c.places, texts, back })
-        saved.push({ id, name: c.segmentName, rule: c.rule })
+        saved.push({ id, name: c.segmentName, rule: c.rule, offer: offerKey(c.offer) })
         const m = checkOffer(c.offer, c.places)
         await logStep(ctx.db, runId, { agent: 'campaign', action: 'saves a draft', summary: `"${c.segmentName}": ${members.length} businesses. ${describeOffer(c.offer)}. ${rupees(m.costPerEngineer)} per engineer, at most ${rupees(m.maxSpend)}` })
         return { saved: true, businesses: members.length, reads_in_english_as: back }

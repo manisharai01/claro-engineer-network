@@ -77,6 +77,12 @@ export function allowedAmounts(lines: OfferLine[]): number[] {
   return [...amounts]
 }
 
+/** Every amount an offer from the list can have. Nobody can ask for a bonus of ₹500 when one bonus is ₹200. */
+export const possibleAmounts = (): number[] => [
+  POLICY.offer.maxPerEngineer,
+  ...Object.values(POLICY.offerItems).flatMap((i) => Array.from({ length: i.maxQty }, (_, n) => i.unitCost * (n + 1))),
+]
+
 export function describeOffer(lines: OfferLine[]): string {
   return lines
     .map((l) => {

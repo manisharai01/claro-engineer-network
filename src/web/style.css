@@ -46,7 +46,8 @@ small { display: block; font-weight: 400; }
 .pill.info { background: var(--info-bg); color: var(--info); }
 
 label { display: block; font-weight: 600; font-size: .92rem; margin: 0 0 .8rem; }
-input, select, textarea { font: inherit; font-weight: 400; color: inherit; width: 100%; margin-top: .25rem; padding: .55rem .7rem; border: 1px solid #b9c4bb; border-radius: 8px; background: #fff; }
+/* 1rem or more: phones zoom into a field with smaller text and cut the page off */
+input, select, textarea { font: inherit; font-size: 1rem; font-weight: 400; color: inherit; width: 100%; margin-top: .25rem; padding: .55rem .7rem; border: 1px solid #b9c4bb; border-radius: 8px; background: #fff; }
 textarea { resize: vertical; line-height: 1.5; }
 label.inline { display: flex; align-items: center; gap: .5rem; margin: 0; }
 label.inline select, label.inline input { width: auto; margin: 0; }

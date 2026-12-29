@@ -6,7 +6,7 @@ import { json, type Db } from '../src/server/db.ts'
 import { deleteEverything, deleteIfDue, retention, setReviewDate } from '../src/server/retention.ts'
 import { POLICY } from '../src/shared/policy.ts'
 import type { OfferLine } from '../src/shared/types.ts'
-import { fakeAi, newDb } from './helpers/fakes.ts'
+import { fakeAi, newDb, systemOf, userOf } from './helpers/fakes.ts'
 import { BACK, campaignCall } from './helpers/town.ts'
 
 let db: Db
@@ -219,6 +219,18 @@ describe('learning loop', () => {
     expect(r.suggestions).toEqual([good])
   })
 
+  it('who opened the link did get the message, also when nobody noted it as sent', async () => {
+    const id = await draft()
+    await approve(db, id, 'Mani')
+    const open = async (name: string) => tokenOf(await addTester(db, id, 'Mani', name, true))
+    await markOpened(db, await open('Asha'))
+    await decline(db, await open('Ravi'), 'time')
+    await join(db, await open('Meena'), form())
+    await open('Kiran')
+    const r = await learn({ db, ai: fakeAi(() => ({ json: { suggestions: [good] } })), runId: 1 }, id)
+    expect(r.results).toEqual({ sent: 3, opened: 3, joined: 1, saidNo: 1, noReaction: 1, reasons: { time: 1 } })
+  })
+
   it('drops a suggestion that quotes numbers nobody measured', async () => {
     const id = await withResults()
     const bad: Suggestion = { change: 'offer', what: 'Pay more.', because: '78 percent wanted more money.' }
@@ -226,11 +238,35 @@ describe('learning loop', () => {
     expect(r.suggestions).toEqual([good])
   })
 
+  it('drops a suggestion with an amount that the offer list does not have', async () => {
+    const id = await withResults()
+    const because = '1 of 3 people said no.'
+    const [no, yes]: Suggestion[] = [{ change: 'offer', what: 'Raise the referral bonus to ₹500.', because }, { change: 'offer', what: 'Pay the ₹200 bonus for 3 friends, ₹600 together.', because: because.replace('.', ', and ₹200 is little.') }]
+    const ai = fakeAi(() => ({ json: { suggestions: [no, yes] } }))
+    const r = await learn({ db, ai, runId: 1 }, id)
+    expect(r.suggestions).toEqual([yes])
+    expect(systemOf(ai.asked[0]!)).toContain('referral_bonus: Referral bonus, ₹200, up to 4')
+    expect(userOf(ai.asked[1]!)).toContain('₹500 is not possible with the offer list')
+  })
+
   it('the next version is a draft that needs approval again', async () => {
     const id = await withResults()
     const ai = fakeAi((p) => (JSON.stringify(p.messages).includes('Language: Telugu') ? { json: BACK } : { json: { angle: 'Trust first', whyItFits: 'One said no.', offer: base.offer, places: 20, english: base.english, regional: base.regional } }))
     const next = await nextVersion({ db, ai, runId: 1 }, plan, id, [good], 'system')
     expect(await get(next)).toMatchObject({ status: 'draft', parent_id: id, angle: 'Trust first' })
+  })
+
+  it('shows the AI its own text when a next version needs a correction', async () => {
+    const id = await withResults()
+    let tries = 0
+    const ai = fakeAi((p) => {
+      if (JSON.stringify(p.messages).includes('Language: Telugu')) return { json: BACK }
+      const first = base.english.first + (tries++ ? '' : ' Hurry, last chance!')
+      return { json: { angle: 'Trust first', whyItFits: 'One said no.', offer: base.offer, places: 20, english: { ...base.english, first }, regional: base.regional } }
+    })
+    const next = await nextVersion({ db, ai, runId: 1 }, plan, id, [good], 'system')
+    expect(userOf(ai.asked[1]!)).toMatch(/Your last version:[\s\S]*Hurry, last chance![\s\S]*It was not accepted/)
+    expect((await get(next)).texts.english.first).toBe(base.english.first)
   })
 })
 

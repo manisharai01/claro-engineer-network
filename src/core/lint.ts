@@ -62,6 +62,8 @@ export function lintMessage({ text, lang, kind, offer }: LintInput): string[] {
 
   const other = t.match(/\{(?!link\}|name\})[^}]*\}|\[[^\]]{2,}\]/g)
   if (other) errors.push(`Unknown placeholder ${other[0]}. Only {name} and {link} are filled in.`)
+  const inner = t.replace(/\{\w+\}/g, '').match(/\b[a-z]+(?:_[a-z]+)+\b/i)
+  if (inner) errors.push(`"${inner[0]}" is a name from the program. Write it in plain words.`)
   if (/https?:\/\/|www\./i.test(t)) errors.push('No other links in the message.')
   if (/(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/.test(westernDigits(t))) errors.push('No phone numbers in the message.')
 

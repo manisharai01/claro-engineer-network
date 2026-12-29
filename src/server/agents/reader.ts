@@ -131,6 +131,7 @@ const SiteAnswer = z.object({
 })
 
 export interface SiteReport {
+  /** The page that shows the phone and the address. The home page is in record.website. */
   url: string
   snapshotId: number
   method: Page['method']
@@ -157,15 +158,16 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
   const key = `web:${hostOf(url)}`
   const home = await readPage(ctx, key, url, net)
   const first = pageWords(home.text)
-  let text = first.text
+  let more: { page: Page; text: string } | null = null
   const contact = first.links.find((l) => /contact|reach us/i.test(l.label + ' ' + l.href) && !/^(tel|mailto|javascript|#)/i.test(l.href))
   if (contact) {
     const to = new URL(contact.href, home.url).href
     if (hostOf(to) === hostOf(url) && to.split('#')[0] !== url.split('#')[0]) {
-      const more = await readPage(ctx, key, to.split('#')[0]!, net).catch(() => null)
-      if (more) text += '\n' + pageWords(more.text).text
+      const page = await readPage(ctx, key, to.split('#')[0]!, net).catch(() => null)
+      if (page) more = { page, text: pageWords(page.text).text }
     }
   }
+  const text = more ? `${first.text}\n${more.text}` : first.text
   await warnAboutOrders(ctx, text, url)
   // The start of a page says who it is, the end of it has the address and phone
   const shown = text.length > 12_000 ? `${text.slice(0, 7000)}\n[...]\n${text.slice(-5000)}` : text
@@ -180,5 +182,11 @@ export async function readWebsite(ctx: Ctx, address: string, state: string, net:
   record.district = await districtFor(ctx, record.address, record.pin, state, net)
   record.website = url
   record.quote = [record.name, record.address, record.phones.length ? `phone ${record.phones.join(', ')}` : null].filter(Boolean).join(' | ').slice(0, 420)
-  return { url, snapshotId: home.snapshotId, method: home.method, record, doesSolar: a.doesSolar, services: a.services.slice(0, 5) }
+  // Who opens the proof has to find the facts there, and many firms have their phone only on the contact page
+  const shows = (t: string) => {
+    const digits = t.replace(/\D/g, '')
+    return record.phones.filter((p) => digits.includes(p)).length + record.emails.filter((e) => t.toLowerCase().includes(e)).length + (record.pin && digits.includes(record.pin) ? 1 : 0)
+  }
+  const proof = more && shows(more.text) > shows(first.text) ? more.page : home
+  return { url: proof === home ? url : proof.url, snapshotId: proof.snapshotId, method: proof.method, record, doesSolar: a.doesSolar, services: a.services.slice(0, 5) }
 }

@@ -218,6 +218,9 @@ describe('reading a website', () => {
     })
     const r = await readWebsite({ db, ai, runId: null }, 'hillpeak.in', 'TELANGANA', net)
     expect(r.record).toMatchObject({ phones: ['9000000001'], district: 'HANUMAKONDA', website: 'https://hillpeak.in' })
+    // The proof opens the page that shows the phone
+    expect(r.url).toBe('https://hillpeak.in/contact')
+    expect((await db.one<{ url: string }>('SELECT url FROM snapshots WHERE id = $1', [r.snapshotId]))!.url).toBe('https://hillpeak.in/contact')
     expect(userOf(ai.asked[0]!)).toContain('+919000000001')
   })
 })

@@ -93,6 +93,12 @@ function TesterRow({ t, c, reload }: { t: Tester; c: Campaign; reload: () => Pro
   // Testers know it is a test, and nobody they forward it to can take it for a real offer
   const text = `[${TEST_LINE}]\n\n${fill(c.texts[lang][step === 'followup' ? 'followup' : 'first'], t.label, t.link)}`
   const sent = async () => { await post(`/testers/${t.id}/sent`); await reload() }
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text) } catch { throw new Error('The browser did not allow copying. Please use "Open in WhatsApp".') }
+    setCopied('Copied')
+    setTimeout(() => setCopied(''), 2000)
+    await sent()
+  }
   return (
     <li className="tester">
       <div className="grow"><strong>{t.label}</strong>
@@ -100,7 +106,7 @@ function TesterRow({ t, c, reload }: { t: Tester; c: Campaign; reload: () => Pro
       {c.status === 'approved' && !t.joined_at && !t.declined_at && (
         <div className="tester-actions">
           <select aria-label={`Language for ${t.label}`} value={lang} onChange={(e) => setLang(e.target.value as 'english' | 'regional')}><option value="english">English</option><option value="regional">{c.language}</option></select>
-          <Button small run={async () => { await navigator.clipboard.writeText(text); setCopied('Copied'); await sent() }}>{copied || `Copy ${step === 'followup' ? 'follow-up' : 'message'}`}</Button>
+          <Button small run={copy}>{copied || `Copy ${step === 'followup' ? 'follow-up' : 'message'}`}</Button>
           <a className="btn small" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => void sent()}>Open in WhatsApp</a>
           <a className="btn small" href={`${t.link}?preview`} target="_blank" rel="noreferrer">Preview page</a>
         </div>

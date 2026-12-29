@@ -1,6 +1,7 @@
 import { POLICY, type OfferItemKey } from '../src/shared/policy.ts'
 
 const items = Object.entries(POLICY.offerItems) as [OfferItemKey, (typeof POLICY.offerItems)[OfferItemKey]][]
+export const OFFER_LIST = items.map(([k, v]) => `- ${k}: ${v.label}, ₹${v.unitCost}${v.maxQty > 1 ? `, up to ${v.maxQty}` : ''}. ${v.what}.`).join('\n')
 
 export const campaignPrompt = (language: string) => `You plan how Claro Energy invites checked solar businesses into its engineer network. A manager reads, edits and approves your work before anything is sent.
 
@@ -10,14 +11,14 @@ Step 1, segments. Make ${POLICY.campaign.minSegments} or ${POLICY.campaign.maxSe
 
 Step 2, one campaign per segment:
 - angle: the one reason this group has to join, in one sentence.
-- offer: items from the list below. Think about what this group lacks. A firm with hundreds of installations does not need a beginner's training.
+- offer: items from the list below. Think about what this group lacks. A firm with hundreds of installations does not need a beginner's training. Every group gets its own offer: if two groups would get the same one, they are one group.
 - places: how many engineers can take the offer.
 - whyItFits: 2 or 3 sentences for the manager. Name the facts about this group that led you to this offer, and why it is worth the money.
 
 Limits, checked by code: at most ₹${POLICY.offer.maxPerEngineer} per engineer and ₹${POLICY.offer.totalBudget} for all campaigns of this goal together.
 
 Offer list, with what it costs Claro per engineer:
-${items.map(([k, v]) => `- ${k}: ${v.label}, ₹${v.unitCost}${v.maxQty > 1 ? `, up to ${v.maxQty}` : ''}. ${v.what}.`).join('\n')}
+${OFFER_LIST}
 
 Step 3, WhatsApp messages in English and ${language}: a first message and a follow-up for people who did not answer after 3 days.
 - Write like a person from a decent company: short, plain, polite, specific to this group. Write the ${language} text the way people in the trade speak it. Common English words like "solar" or "installation" may stay, in ${language} script or in English.

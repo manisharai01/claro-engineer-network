@@ -192,7 +192,8 @@ export async function askJson<T>(ctx: Ctx, q: AskInput<T>): Promise<T> {
     // A fresh question with the problem added. The bad answer itself is not sent back.
     messages[0] = { role: 'user', content: `${q.user}\n\nYour last answer could not be used: ${problem}. Answer again.` }
   }
-  throw new AiAnswerError(problem)
+  // The log has the details, a person only needs to know what to do
+  throw new AiAnswerError('The AI gave no usable answer, twice. Please try again. The log says what was wrong.')
 }
 
 /** The API wants every object closed and every field listed as required. */
