@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { LEARNER } from '../../../prompts/learner.ts'
 import { checkOffer, describeOffer, possibleAmounts, rupees } from '../../core/limits.ts'
-import { amountsIn } from '../../core/lint.ts'
+import { amountsIn, lintFair } from '../../core/lint.ts'
 import { POLICY } from '../../shared/policy.ts'
 import type { CampaignText, Messages, OfferLine } from '../../shared/types.ts'
 import { json } from '../db.ts'
@@ -108,7 +108,7 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
       summary: (x) => `New draft for "${c.name}": ${(x as z.infer<typeof Next>).angle}`,
     })
     const texts: CampaignText = { english: n.english, regional: n.regional }
-    const problems = [...checkOffer(n.offer, n.places, await plannedSpend(ctx.db, c.run_id)).errors, ...textProblems(texts, lang, n.offer, null)]
+    const problems = [...checkOffer(n.offer, n.places, await plannedSpend(ctx.db, c.run_id)).errors, ...textProblems(texts, lang, n.offer, null), ...lintFair(`${n.angle}\n${n.whyItFits}`)]
     let back: Messages | null = null
     if (!problems.length) {
       back = await translateBack(ctx, n.regional, c.language).catch(() => null)

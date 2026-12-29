@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ANALYST } from '../../../prompts/analyst.ts'
+import { lintFair } from '../../core/lint.ts'
 import { similarity, websiteFromEmail } from '../../core/match.ts'
 import { withNeighbours } from '../../shared/districts.ts'
 import { POLICY } from '../../shared/policy.ts'
@@ -181,7 +182,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const near = invented.flatMap((n) => [...allowedNumbers].filter((x) => Math.abs(Number(x) - Number(n)) <= Number(n) * 0.1).slice(0, 1))
           wrong.push(`The summary has numbers that are not in the file: ${invented.join(', ')}. ${near.length ? `Do not round, the file says ${near.join(', ')}.` : 'Leave them out.'}`)
         }
-        if (/\b(fraud|fake|scam|cheat)/i.test(f.summary + f.addressReason)) wrong.push('Do not accuse anyone. Describe the mismatch.')
+        wrong.push(...lintFair(`${f.summary}\n${f.addressReason}`))
         if (wrong.length) throw new Error(wrong.join(' '))
 
         const findings: AnalystFindings = { ...f, website, lookalikes }

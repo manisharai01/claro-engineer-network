@@ -24,6 +24,7 @@ describe('message checks', () => {
     ['a payment promise that is not in the offer', good + ' You get paid within 3 working days.', 'the offer has no faster payment'],
     ['a name from the program', good + ' The referral_bonus is paid once.', 'plain words'],
     ['the sender only in Telugu letters', good.replace('Claro Energy', 'క్లారో ఎనర్జీ'), 'English letters'],
+    ['a word that puts firms down', good + ' Unregistered firms are welcome too.', 'Do not call a business'],
     ['a phone number', good + ' Call 90000 00001.', 'phone'],
     ['another website', good + ' www.example.org', 'links'],
     ['a forgotten placeholder', good + ' [Your Name]', 'placeholder'],

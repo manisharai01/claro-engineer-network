@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { BACK_TRANSLATE, campaignPrompt } from '../../../prompts/campaign.ts'
 import { checkOffer, describeOffer, maxMembersFor, rupees } from '../../core/limits.ts'
-import { lintClaims, lintMessage, lintPromises } from '../../core/lint.ts'
+import { lintClaims, lintFair, lintMessage, lintPromises } from '../../core/lint.ts'
 import { applyRule, assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
 import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
 import { listOf, type CampaignText, type LeadFacts, type Messages, type OfferLine, type SegmentRule } from '../../shared/types.ts'
@@ -13,7 +13,8 @@ import type { Plan } from './planner.ts'
 
 const Rule = z.object({
   all: z.array(z.object({
-    field: z.enum(['installs', 'rating', 'ratingCount', 'score', 'sources', 'hasWebsite', 'stateListed', 'localAddress', 'company']),
+    field: z.enum(['installs', 'rating', 'ratingCount', 'score', 'sources', 'hasWebsite', 'stateListed', 'localAddress', 'company'])
+      .describe('installs: finished installations here. company: the name says Pvt Ltd or LLP. When it does not, the firm belongs to one owner or to partners, that is not a fault.'),
     op: z.enum(['>=', '<=', '>', '<', '==']),
     value: z.union([z.number(), z.boolean()]),
   })),
@@ -65,7 +66,7 @@ function groupFacts(xs: LeadFacts[]) {
     businesses: xs.length,
     installations_here: xs.length ? { lowest: installs[0], middle: installs[Math.floor(installs.length / 2)], highest: installs.at(-1) } : null,
     on_state_list: count(xs, (x) => x.stateListed), local_address: count(xs, (x) => x.localAddress),
-    own_website: count(xs, (x) => x.hasWebsite), registered_company: count(xs, (x) => x.company),
+    own_website: count(xs, (x) => x.hasWebsite), pvt_ltd_or_llp: count(xs, (x) => x.company),
     fewer_than_20_ratings: count(xs, (x) => x.ratingCount < 20),
     names: xs.slice(0, 6).map((x) => x.name),
   }
@@ -168,6 +169,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
         const members = problems.length ? [] : membersOf(c.rule)
         if (!problems.length && members.length < C.minSegmentSize) problems.push(`This segment has ${members.length} businesses, it needs ${C.minSegmentSize}.`)
         problems.push(...checkOffer(c.offer, c.places, await plannedSpend(ctx.db, runId)).errors)
+        problems.push(...lintFair([c.segmentName, c.segmentReason, c.angle, c.whyItFits].join('\n')))
         const twin = [...kept.map((g) => ({ name: g.name, offer: offerKey(g.offer!) })), ...saved].find((s) => s.offer === offerKey(c.offer))
         if (twin) problems.push(`"${twin.name}" already has the same offer. A group of its own makes sense only when it needs something else. Choose the offer for what this group lacks, or group the businesses in another way.`)
         const texts: CampaignText = { english: c.english, regional: c.regional }
@@ -202,7 +204,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
     user: `Area: ${listOf(plan.districts)}, ${plan.state}
 All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
 Each one:
-${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}${kept.length ? `\n\nThe manager already approved ${kept.map((g) => `"${g.name}" (${describeOffer(g.offer!)})`).join(' and ')}. These stay, and their businesses are not in the list above. Make ${least === most ? least : `${least} or ${most}`} new from the list, each with another offer.` : ''}`,
+${leads.map((l) => `${l.name}: installs ${l.installs}, rating ${l.rating || 'none'}, ratingCount ${l.ratingCount}, score ${l.score}, sources ${l.sources}, stateListed ${l.stateListed}, localAddress ${l.localAddress}, hasWebsite ${l.hasWebsite}, company ${l.company}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}${kept.length ? `\n\nThe manager already approved ${kept.map((g) => `"${g.name}" (${describeOffer(g.offer!)})`).join(' and ')}. These stay, and their businesses are not in the list above. Make ${least === most ? least : `${least} or ${most}`} new from the list, each with another offer.` : ''}`,
   })
   const left = leads.length - assignSegments(saved, leads).reduce((n, s) => n + s.members.length, 0)
   await logStep(ctx.db, runId, {

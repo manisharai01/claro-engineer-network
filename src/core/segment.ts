@@ -58,11 +58,15 @@ export function assignSegments<T extends { rule: SegmentRule }>(segments: T[], l
 
 const WORDS: Record<RuleField, string> = {
   score: 'trust score', verdict: 'verdict', installs: 'installations here', rating: 'rating', ratingCount: 'number of ratings',
-  sources: 'sources', hasWebsite: 'has a website', stateListed: 'on the state list', localAddress: 'local address', company: 'registered company',
+  sources: 'sources', hasWebsite: 'with a website', stateListed: 'on the state list', localAddress: 'with a local address', company: 'Pvt Ltd or LLP in the name',
+}
+/** The other side of a yes-or-no field. It says what we did not find, not what a firm does not have. */
+const WITHOUT: Partial<Record<RuleField, string>> = {
+  hasWebsite: 'no website found', stateListed: 'not found on the state list', localAddress: 'no local address found', company: 'no Pvt Ltd or LLP in the name',
 }
 
 export function ruleInWords(rule: SegmentRule): string {
   return rule.all
-    .map((t) => (typeof t.value === 'boolean' ? `${t.value ? '' : 'not: '}${WORDS[t.field] ?? t.field}` : `${WORDS[t.field] ?? t.field} ${t.op} ${t.value}`))
+    .map((t) => (typeof t.value === 'boolean' ? (t.value ? WORDS[t.field] : WITHOUT[t.field]) ?? t.field : `${WORDS[t.field] ?? t.field} ${t.op} ${t.value}`))
     .join(' and ')
 }

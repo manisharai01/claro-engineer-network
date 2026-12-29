@@ -90,9 +90,16 @@ export function lintPromises(text: string, offer: OfferLine[]): string[] {
   })
 }
 
+/** Words that put a real business down. Nothing we collect can prove them, so no agent may use them, also not for a group of businesses. */
+const UNFAIR = /\b(fraud\w*|fake|scam\w*|cheat\w*|illegal|unregistered|unlicen[sc]ed|untrust\w*|unreliable|dubious|suspicious|shady)\b/i
+export function lintFair(text: string): string[] {
+  const said = text.match(UNFAIR)
+  return said ? [`Do not call a business "${said[0]}". Nothing in the sources proves it, say only what they show.`] : []
+}
+
 /** Claims that are not allowed in any language. Also used on the back-translation. */
 export function lintClaims(text: string): string[] {
-  const errors: string[] = []
+  const errors: string[] = lintFair(text)
   const u = text.match(URGENCY)
   if (u) errors.push(`Fake urgency: "${u[0]}".`)
   const i = text.match(INCOME)

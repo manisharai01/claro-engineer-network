@@ -7,7 +7,7 @@ export const campaignPrompt = (language: string) => `You plan how Claro Energy i
 
 What Claro Energy offers to all of them: being listed for solar installation jobs in their district. Nobody is promised a number of jobs or an income.
 
-Step 1, segments. Make ${POLICY.campaign.minSegments} or ${POLICY.campaign.maxSegments} groups that need a different reason to join. Look at the numbers first. Test each rule with try_segment before you use it. A business goes to the first group it fits, so order matters. Each group needs at least ${POLICY.campaign.minSegmentSize} businesses.
+Step 1, segments. Make ${POLICY.campaign.minSegments} or ${POLICY.campaign.maxSegments} groups that need a different reason to join. Look at the numbers first. Test each rule with try_segment before you use it. A business goes to the first group it fits, so order matters. Each group needs at least ${POLICY.campaign.minSegmentSize} businesses. These are real firms and all of them passed the check: name a group by its size or its need, never by something that sounds like a fault.
 
 Step 2, one campaign per segment:
 - angle: the one reason this group has to join, in one sentence.

@@ -86,12 +86,13 @@ describe('what the program does not leave to the AI', () => {
     expect((await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM evidence WHERE source_key = 'udyam'`))!.n).toBe(VENDORS.filter((v) => v.register).length)
   })
 
-  it('does not accept the same offer for two groups', async () => {
+  it('does not accept the same offer for two groups, or a name that puts firms down', async () => {
     await addLookup(db)
     const id = await createRun(db, goal, 'Test')
-    const campaign: Script = (_, turn) => ({ calls: [[campaignCall(), campaignCall({ ...SMALL, offer: [{ item: 'referral_bonus', qty: 2 }, { item: 'faster_payment', qty: 1 }] }), campaignCall(SMALL)][turn - 1] ?? { name: 'done', input: {} }] })
+    const campaign: Script = (_, turn) => ({ calls: [[campaignCall({ segmentName: 'Unregistered firms' }), campaignCall(), campaignCall({ ...SMALL, offer: [{ item: 'referral_bonus', qty: 2 }, { item: 'faster_payment', qty: 1 }] }), campaignCall(SMALL)][turn - 1] ?? { name: 'done', input: {} }] })
     await work({ db, ai: townAi({ campaign }), net: town() }, id)
     expect((await log()).some((s) => s.status === 'warn' && s.summary.includes('"Busy firms" already has the same offer'))).toBe(true)
+    expect((await log()).some((s) => s.status === 'warn' && s.summary.includes('Do not call a business "Unregistered"'))).toBe(true)
     expect((await db.rows<{ name: string }>('SELECT s.name FROM campaigns c JOIN segments s ON s.id = c.segment_id ORDER BY c.id')).map((s) => s.name)).toEqual(['Busy firms', 'Growing firms'])
   })
 
