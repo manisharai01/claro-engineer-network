@@ -66,8 +66,14 @@ export function Button({ run, children, kind = 'plain', confirm, disabled, small
   )
 }
 
-export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode }) => <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : undefined}>{children}</div>
+export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode }) => <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : tone === 'good' ? 'status' : undefined}>{children}</div>
 export const Pill = ({ tone, children }: { tone: 'good' | 'warn' | 'bad' | 'grey' | 'info'; children: ReactNode }) => <span className={`pill ${tone}`}>{children}</span>
+/** For visitors with a link: what they see until it opens, and when it does not. */
+export const OpeningLink = ({ error }: { error: Error | null }) => (
+  <main className="mobile">
+    {!error ? <Loading /> : <><h1>This page does not open</h1><Notice tone="bad">{error.message}</Notice><p>If it stays like this, please ask the person who sent you the link for a new one.</p></>}
+  </main>
+)
 export const Loading = ({ error }: { error?: Error | null }) => (error ? <Notice tone="bad">{error.message}</Notice> : <p className="muted" aria-live="polite">Loading…</p>)
 export const Out = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
 

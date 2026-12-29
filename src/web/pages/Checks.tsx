@@ -23,9 +23,9 @@ export default function Checks({ id }: { id: number }) {
       <section className="card">
         <div className="head-line"><h2>{done.length} of {all.length} checked</h2>{done.length < NEED ? <Pill tone="warn">{NEED - done.length} more needed</Pill> : <Pill tone="good">Enough for the report</Pill>}</div>
         <p className="muted">Open the source and compare. These numbers go into the AI report, so please be strict.</p>
-        <table><thead><tr><th>What the AI did</th><th className="r">Right</th><th className="r">Wrong</th><th className="r">Unclear</th><th className="r">Open</th></tr></thead>
+        <div className="scroll"><table><thead><tr><th>What the AI did</th><th className="r">Right</th><th className="r">Wrong</th><th className="r">Unclear</th><th className="r">Open</th></tr></thead>
           <tbody>{kinds.map((k) => <tr key={k}><td>{k}</td>{(['right', 'wrong', 'unclear', null] as const).map((v) => <td className="r" key={String(v)}>{count(k, v)}</td>)}</tr>)}
-            <tr className="sum"><td>Together</td>{(['right', 'wrong', 'unclear', null] as const).map((v) => <td className="r" key={String(v)}>{count(null, v)}</td>)}</tr></tbody></table>
+            <tr className="sum"><td>Together</td>{(['right', 'wrong', 'unclear', null] as const).map((v) => <td className="r" key={String(v)}>{count(null, v)}</td>)}</tr></tbody></table></div>
       </section>
       {current ? (
         <section className="card" key={current.id}>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
 import { POLICY } from '../../shared/policy.ts'
 import { api, post } from '../api.ts'
-import { Loading, place, useLang, useLoad } from '../ui.tsx'
+import { OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
 type Level = 'Starter' | 'Silver' | 'Gold'
 interface View {
@@ -19,7 +19,7 @@ export default function Board({ code }: { code: string }) {
   const [problem, setProblem] = useState('')
   const t = TEXT[lang]
   if (gone) return <main className="mobile"><section className="card"><p>{t.forgotten}</p></section></main>
-  if (!v) return <main className="mobile"><Loading error={error} /></main>
+  if (!v) return <OpeningLink error={error} />
   const forget = async () => {
     if (!window.confirm(t.forgetSure)) return
     try { await post(`/board/${code}/forget`); setGone(true) } catch (e) { setProblem((e as Error).message) }

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
 import type { OfferItemKey } from '../../shared/policy.ts'
 import { api, post } from '../api.ts'
-import { go, Loading, place, useLang, useLoad } from '../ui.tsx'
+import { go, OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
 interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: number; unitCost: number }[]; districts: string[]; district: string; lang: Exclude<Lang, 'en'>; memberCode: string | null; declined: boolean }
 
@@ -16,7 +16,7 @@ export default function Join({ token }: { token: string }) {
   const [busy, setBusy] = useState(false)
   const [skills, setSkills] = useState<string[]>([])
   useEffect(() => { if (!preview) post(`/join/${token}/open`).catch(() => {}) }, [token, preview])
-  if (!v) return <main className="mobile"><Loading error={error} /></main>
+  if (!v) return <OpeningLink error={error} />
   const t = TEXT[lang]
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
