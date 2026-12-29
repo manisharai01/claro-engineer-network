@@ -85,11 +85,11 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 - **Accounts.** One per person, in the database, so each approval shows who made it. Passwords are kept only as salted scrypt hashes. A new password or a removed account ends the open sessions at once. Only an admin manages people and can delete all data by hand.
 - **Private people.** Rows of a register that are only a person's name are left out. No Aadhaar, PAN or bank details. The leaderboard shows a first name only, and only with consent.
 - **Deletion.** Everything is deleted 30 days after the review date, by a daily job or by an admin.
-- **AI spending.** $0.75 per goal, 10 web searches per goal and $3 per day, then the work stops and can go on later. On free hosting credits there is one more stop at $1 in 30 days, with your own Anthropic key `AI_MONTH_LIMIT` sets one.
+- **AI spending.** $0.75 per goal, 10 web searches per goal and $3 per day, then the work stops and can go on later. On free hosting credits there is one more stop at $1 in 30 days, with your own Anthropic key `AI_MONTH_LIMIT` sets one. Deleting the data does not set these limits back to zero.
 
 ## Tests
 
-`npm test` runs 159 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
+`npm test` runs 172 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
 
 ## Put it online
 
@@ -100,7 +100,7 @@ The repository is ready for Netlify: site, functions, database and AI access com
 3. Deploy. The database tables are created by the deploy.
 4. Log in as `admin` and add the others on the People page.
 
-The two passwords are used once: the first login makes the accounts `admin` and `reviewer` from them. After that they are changed in the app. If the only admin password is lost, delete that row in the table `users`, and the next login makes the account from `ADMIN_PASSWORD` again.
+The two passwords are used once: the first login makes the accounts `admin` (Claro Admin) and `reviewer` (Claro Reviewer) from them. After that they are changed in the app. If the only admin password is lost, delete that row in the table `users`, and the next login makes the account from `ADMIN_PASSWORD` again.
 
 On Netlify's free plan the AI and the hosting share 300 credits a month, and at zero the site goes offline. That is why the app stops the AI at $1 in 30 days when it runs on the gateway. `AI_MONTH_LIMIT` changes this, up to $1.20. With your own Anthropic key the AI does not use these credits, and `AI_MONTH_LIMIT` is the only monthly stop. When a key is wrong, expired or out of credit, the goal stops at once with Claude's own message and can go on later.
 
@@ -108,7 +108,7 @@ The planner and the campaign manager use Claude Opus 5.6, which needs an account
 
 ## Known limits
 
-- PM Surya Ghar does not let programs in, so its vendor list has to be pasted by hand for each district.
+- PM Surya Ghar does not let programs in. A person opens the vendor list of a district, saves the page and gives the file to the Lookups page, which takes about 3 minutes. Without it a goal still runs, but fewer firms reach "verified".
 - The hosted app runs in the US, and the TGNPDCL site does not answer from there. Its PDF was added by hand on the Lookups page. On a laptop in India the program reads it by itself.
 - I found no official vendor list with contacts for Andhra Pradesh and Madhya Pradesh. Goals there use the Udyam register, company websites and hand lookups, so fewer firms reach "verified".
 - The Telugu, Hindi and Marathi texts were not read by a native speaker yet.
