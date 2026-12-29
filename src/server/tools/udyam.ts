@@ -110,6 +110,10 @@ export function parseCodes(html: string): RegisterCode[] {
   return out
 }
 
+const SIGN: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' }
+/** The register writes some signs twice in code, so "SUN &amp; SONS" is still there after reading the page. */
+export const decoded = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (_, k: string) => SIGN[k]!)
+
 /** Reads the list behind one kind of work. The address of this page is a plain link anyone can open. */
 export function parseRegisterPage(html: string): { records: FoundBusiness[]; personNames: number; total: number } {
   const $ = cheerio.load(html)
@@ -121,7 +125,7 @@ export function parseRegisterPage(html: string): { records: FoundBusiness[]; per
   let personNames = 0
   let total = 0
   table.find('tr').slice(1).each((_, tr) => {
-    const c = $(tr).find('td').toArray().map((td) => $(td).text().replace(/\s+/g, ' ').trim())
+    const c = $(tr).find('td').toArray().map((td) => decoded($(td).text()).replace(/\s+/g, ' ').trim())
     const name = c[iName]
     if (!name) return
     total++

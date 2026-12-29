@@ -81,10 +81,11 @@ export async function reject(db: Db, id: number, who: string, reason: string): P
   })
 }
 
+const PLACES = 'Please write the places as a whole number from 1 to 5,000.'
 export const EditForm = z.object({
-  angle: z.string().trim().min(5).max(400),
+  angle: z.string().trim().min(5, 'Please write the angle in a few words.').max(400),
   offer: z.array(z.object({ item: z.enum(['joining_kit', 'training', 'referral_bonus', 'faster_payment']), qty: z.number().int().min(1).max(10) })),
-  places: z.number().int().min(1).max(5000),
+  places: z.number(PLACES).int(PLACES).min(1, PLACES).max(5000, PLACES),
   texts: z.object({
     english: z.object({ first: z.string(), followup: z.string() }),
     regional: z.object({ first: z.string(), followup: z.string() }),
@@ -184,6 +185,7 @@ const ARRIVED = 'sent_at = COALESCE(sent_at, now()), opened_at = COALESCE(opened
 
 export const markOpened = (db: Db, tok: string) => db.rows(`UPDATE testers SET ${ARRIVED} WHERE token = $1`, [tok])
 
+const YEARS = 'Please write your years of experience as a whole number from 0 to 60, or leave it empty.'
 export const JoinForm = z.object({
   name: z.string().trim().min(2, 'Please write your name.').max(60).regex(/^\D+$/, 'Please write only your name here, no numbers.'),
   phone: z.string().transform((p, c) => {
@@ -194,7 +196,7 @@ export const JoinForm = z.object({
   }),
   kind: z.enum(['freelancer', 'contractor', 'agency']),
   district: z.string(),
-  years: z.number().int().min(0).max(60).nullable(),
+  years: z.number(YEARS).int(YEARS).min(0, YEARS).max(60, YEARS).nullable(),
   skills: z.array(z.enum(SKILLS)).max(SKILLS.length),
   referral: z.string().trim().max(12).optional(),
   consent: z.literal(true, 'Please agree to the use of your data, or close the page.'),

@@ -5,12 +5,13 @@ import { checkOffer } from '../core/limits.ts'
 import { ruleInWords } from '../core/segment.ts'
 import { DISTRICTS } from '../shared/districts.ts'
 import { POLICY } from '../shared/policy.ts'
-import { placeName, type AnalystFindings, type ScoreResult } from '../shared/types.ts'
+import { placeName, type AnalystFindings, type FoundBusiness, type ScoreResult } from '../shared/types.ts'
 import { groupsOf, langCode, plannedSpend, textProblems } from './agents/campaign.ts'
+import { quoteFor, showsName } from './agents/reader.ts'
 import { isProof, resultsOf, type Results, type Suggestion } from './agents/learner.ts'
 import { COOKIE, login, makeSession, readSession, SESSION_DAYS, type User } from './auth.ts'
 import * as C from './campaigns.ts'
-import type { Db } from './db.ts'
+import { json, type Db } from './db.ts'
 import { monthLimitReached, spent, type AiConfig, type Ctx } from './llm.ts'
 import { maskEmail, maskPhone, maskText } from './mask.ts'
 import * as P from './people.ts'
@@ -20,6 +21,7 @@ import { readable } from './saved.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
 import { chooseLeads, leadFacts, ofThisGoal } from './store.ts'
 import { sha, textOf } from './tools/fetch.ts'
+import { decoded } from './tools/udyam.ts'
 import { parseDeactivated, parsePortalList } from '../core/portal.ts'
 import { lookupLabel } from './agents/scout.ts'
 
@@ -35,12 +37,15 @@ export interface AppDeps {
 }
 type Env = { Variables: { user: User } }
 
+const CHECK_FORM = 'Something in the form is not right. Please check the fields and try again.'
+
 export function createApp({ db, ai, env, start }: AppDeps) {
   const app = new Hono<Env>().basePath('/api')
   const num = (c: Context, name = 'id') => { const n = Number(c.req.param(name)); if (!Number.isInteger(n) || n < 1) throw new C.UserError('Not found.', 404); return n }
   const body = async <T,>(c: Context, schema: z.ZodType<T>): Promise<T> => {
-    const r = schema.safeParse(await c.req.json().catch(() => null))
-    if (!r.success) throw new C.UserError(r.error.issues[0]?.message ?? 'Something in the form is not right.')
+    // People only see our own texts. Those of the checker ("Too big: expected number to be <=60") help nobody.
+    const r = schema.safeParse(await c.req.json().catch(() => null), { error: () => CHECK_FORM })
+    if (!r.success) throw new C.UserError(r.error.issues.find((i) => i.message !== CHECK_FORM)?.message ?? CHECK_FORM)
     return r.data
   }
   const ctx = (runId: number | null): Ctx => ({ db, ai, runId })
@@ -165,12 +170,19 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     const leads = await db.rows<{ id: number; name: string; address: string | null; pin: string | null; district: string | null; phones: string[]; emails: string[]; website: string | null; in_depth: boolean; chosen: boolean; findings: AnalystFindings | null; score: number; verdict: string; result: ScoreResult; review: string | null; review_note: string | null; reviewed_by: string | null }>(
       `SELECT b.id, b.name, b.address, b.pin, b.district, b.phones, b.emails, b.website, l.in_depth, l.chosen, l.findings, l.score, l.verdict, l.result, l.review, l.review_note, l.reviewed_by
        FROM leads l JOIN businesses b ON b.id = l.business_id WHERE l.run_id = $1 ORDER BY l.chosen DESC, l.score DESC, b.id`, [id])
-    const evidence = await db.rows<{ business_id: number; id: number; source_key: string; source_name: string; kind: string; url: string; method: string; matched_by: string; data: { name: string; quote: string }; seen_at: Date; snapshot_id: number | null }>(
+    const evidence = await db.rows<{ business_id: number; id: number; source_key: string; source_name: string; kind: string; url: string; method: string; matched_by: string; data: FoundBusiness; seen_at: Date; snapshot_id: number | null }>(
       'SELECT e.* FROM evidence e JOIN leads l ON l.business_id = e.business_id WHERE l.run_id = $1 ORDER BY e.id', [id])
+    // An older version of the reader sometimes quoted the row of a neighbour, or ran into the next row. Those are taken again from our saved copy.
+    const wrong = evidence.filter((e) => ['state_list', 'older_list'].includes(e.kind) && (!showsName(e.data.name, e.data.quote) || / \/ \d{1,4}\.? \|/.test(e.data.quote)))
+    const copies = wrong.length ? await db.rows<{ id: number; content: string }>('SELECT id, content FROM snapshots WHERE $1::jsonb @> to_jsonb(id)', [json([...new Set(wrong.map((e) => e.snapshot_id))])]) : []
+    for (const e of wrong) {
+      const quote = quoteFor(e.data, copies.find((s) => s.id === e.snapshot_id)?.content ?? '')
+      if (showsName(e.data.name, quote)) e.data.quote = quote
+    }
     return c.json({
       leads: leads.map((l) => ({
-        ...l, phones: l.phones.map(maskPhone), emails: l.emails.map(maskEmail),
-        evidence: ofThisGoal(evidence.filter((e) => e.business_id === l.id), l.findings).map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(e.data.quote), snapshotId: e.snapshot_id })),
+        ...l, name: decoded(l.name), address: l.address && decoded(l.address), phones: l.phones.map(maskPhone), emails: l.emails.map(maskEmail),
+        evidence: ofThisGoal(evidence.filter((e) => e.business_id === l.id), l.findings).map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(decoded(e.data.quote)), snapshotId: e.snapshot_id })),
       })),
     })
   })

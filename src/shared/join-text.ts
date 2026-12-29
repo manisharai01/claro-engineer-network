@@ -19,7 +19,7 @@ export interface JoinText {
   district: string; years: string; skills: string; skill: Record<Skill, string>; friendCode: string
   consent: string; showMe: string; noDocs: string; submit: string; no: string; why: string; reason: Record<Reason, string>
   goodbye: string; closed: string; joined: string; openBoard: string; choose: string; wait: string
-  errName: string; errPhone: string; errConsent: string
+  errName: string; errPhone: string; errYears: string; errConsent: string
   board: string; rank: string; points: string; level: string; benefit: string; toNext: string; earn: string
   earnBy: Record<'joined' | 'profile' | 'training' | 'friend', string>
   code: string; codeHelp: string; hidden: string; forget: string; forgetSure: string; forgotten: string; you: string
@@ -46,7 +46,7 @@ export const TEXT: Record<Lang, JoinText> = {
     noDocs: 'We do not ask for Aadhaar, PAN or bank details.', submit: 'Join', no: 'No, thanks', why: 'Would you tell us why?',
     reason: { offer: 'The offer does not suit me', trust: 'I do not trust this message', time: 'I have no time now', other_company: 'I work with another company', page: 'This page was hard to use', other: 'Another reason' },
     goodbye: 'All right. We will not write to you again.', closed: 'This offer is closed.', joined: 'You have joined. Thank you!', openBoard: 'See the leaderboard', choose: 'Please choose', wait: 'Please wait…',
-    errName: 'Please write your name.', errPhone: 'Please write a 10-digit mobile number.', errConsent: 'Please agree, or close the page.',
+    errName: 'Please write your name.', errPhone: 'Please write a 10-digit mobile number.', errYears: 'Please write the years as a whole number from 0 to 60, or leave the field empty.', errConsent: 'Please agree, or close the page.',
     board: 'Leaderboard {district}', rank: 'Your place', points: 'points', level: 'Level', benefit: 'Benefit', toNext: '{n} more points to {level}', earn: 'How to get points',
     earnBy: { joined: 'For joining', profile: 'For telling us your experience and work', training: 'For finishing the training', friend: 'When a friend joins with your code' },
     code: 'Your code', codeHelp: 'A friend writes this code when joining.', hidden: '{n} more members chose not to be shown.', forget: 'Delete my data', forgetSure: 'Your details and points are deleted at once. Go on?', forgotten: 'Your data is deleted.', you: 'you',
@@ -72,7 +72,7 @@ export const TEXT: Record<Lang, JoinText> = {
     noDocs: 'మేము ఆధార్, పాన్ లేదా బ్యాంక్ వివరాలు అడగము.', submit: 'చేరండి', no: 'వద్దు, ధన్యవాదాలు', why: 'కారణం చెబుతారా?',
     reason: { offer: 'ఈ ఆఫర్ నాకు సరిపోదు', trust: 'ఈ సందేశంపై నమ్మకం లేదు', time: 'ఇప్పుడు సమయం లేదు', other_company: 'వేరే కంపెనీతో పని చేస్తున్నాను', page: 'ఈ పేజీ వాడటం కష్టంగా ఉంది', other: 'వేరే కారణం' },
     goodbye: 'సరే. మేము మీకు మళ్లీ సందేశం పంపము.', closed: 'ఈ ఆఫర్ ముగిసింది.', joined: 'మీరు చేరారు. ధన్యవాదాలు!', openBoard: 'లీడర్‌బోర్డ్ చూడండి', choose: 'ఎంచుకోండి', wait: 'దయచేసి వేచి ఉండండి…',
-    errName: 'దయచేసి మీ పేరు రాయండి.', errPhone: 'దయచేసి 10 అంకెల మొబైల్ నంబర్ రాయండి.', errConsent: 'దయచేసి అంగీకారం తెలపండి, లేదా పేజీని మూసివేయండి.',
+    errName: 'దయచేసి మీ పేరు రాయండి.', errPhone: 'దయచేసి 10 అంకెల మొబైల్ నంబర్ రాయండి.', errYears: 'దయచేసి అనుభవం ఎన్ని సంవత్సరాలో 0 నుండి 60 వరకు పూర్తి సంఖ్యలో రాయండి, లేదా ఖాళీగా వదిలేయండి.', errConsent: 'దయచేసి అంగీకారం తెలపండి, లేదా పేజీని మూసివేయండి.',
     board: '{district} లీడర్‌బోర్డ్', rank: 'మీ స్థానం', points: 'పాయింట్లు', level: 'స్థాయి', benefit: 'ప్రయోజనం', toNext: '{level} స్థాయికి ఇంకా {n} పాయింట్లు', earn: 'పాయింట్లు ఎలా వస్తాయి',
     earnBy: { joined: 'చేరినందుకు', profile: 'అనుభవం, పనుల వివరాలు ఇచ్చినందుకు', training: 'శిక్షణ పూర్తి చేసినందుకు', friend: 'మీ కోడ్‌తో స్నేహితుడు చేరినప్పుడు' },
     code: 'మీ కోడ్', codeHelp: 'స్నేహితుడు చేరేటప్పుడు ఈ కోడ్ రాయాలి.', hidden: 'మరో {n} మంది తమ పేరు చూపించవద్దని కోరారు.', forget: 'నా వివరాలు తొలగించండి', forgetSure: 'మీ వివరాలు, పాయింట్లు వెంటనే తొలగిపోతాయి. కొనసాగించాలా?', forgotten: 'మీ వివరాలు తొలగించాము.', you: 'మీరు',
@@ -98,7 +98,7 @@ export const TEXT: Record<Lang, JoinText> = {
     noDocs: 'हम आधार, पैन या बैंक की जानकारी नहीं माँगते।', submit: 'जुड़ें', no: 'नहीं, धन्यवाद', why: 'क्या आप कारण बताएँगे?',
     reason: { offer: 'यह ऑफ़र मेरे काम का नहीं', trust: 'इस संदेश पर भरोसा नहीं', time: 'अभी समय नहीं है', other_company: 'दूसरी कंपनी के साथ काम करता/करती हूँ', page: 'यह पेज इस्तेमाल करना मुश्किल था', other: 'कोई और कारण' },
     goodbye: 'ठीक है। हम आपको फिर संदेश नहीं भेजेंगे।', closed: 'यह ऑफ़र बंद हो चुका है।', joined: 'आप जुड़ गए हैं। धन्यवाद!', openBoard: 'लीडरबोर्ड देखें', choose: 'चुनें', wait: 'कृपया रुकें…',
-    errName: 'कृपया अपना नाम लिखें।', errPhone: 'कृपया 10 अंकों का मोबाइल नंबर लिखें।', errConsent: 'कृपया सहमति दें, या पेज बंद कर दें।',
+    errName: 'कृपया अपना नाम लिखें।', errPhone: 'कृपया 10 अंकों का मोबाइल नंबर लिखें।', errYears: 'कृपया अनुभव के साल 0 से 60 तक पूरी संख्या में लिखें, या खाली छोड़ दें।', errConsent: 'कृपया सहमति दें, या पेज बंद कर दें।',
     board: '{district} लीडरबोर्ड', rank: 'आपका स्थान', points: 'पॉइंट', level: 'लेवल', benefit: 'फ़ायदा', toNext: '{level} तक {n} पॉइंट और', earn: 'पॉइंट कैसे मिलते हैं',
     earnBy: { joined: 'जुड़ने पर', profile: 'अनुभव और काम बताने पर', training: 'ट्रेनिंग पूरी करने पर', friend: 'आपके कोड से दोस्त के जुड़ने पर' },
     code: 'आपका कोड', codeHelp: 'दोस्त जुड़ते समय यह कोड लिखे।', hidden: '{n} और सदस्यों ने अपना नाम न दिखाने को कहा है।', forget: 'मेरी जानकारी हटाएँ', forgetSure: 'आपकी जानकारी और पॉइंट तुरंत हट जाएँगे। आगे बढ़ें?', forgotten: 'आपकी जानकारी हटा दी गई है।', you: 'आप',
@@ -124,7 +124,7 @@ export const TEXT: Record<Lang, JoinText> = {
     noDocs: 'आम्ही आधार, पॅन किंवा बँकेची माहिती मागत नाही.', submit: 'सामील व्हा', no: 'नको, धन्यवाद', why: 'कारण सांगाल का?',
     reason: { offer: 'ही ऑफर माझ्यासाठी योग्य नाही', trust: 'या संदेशावर विश्वास नाही', time: 'सध्या वेळ नाही', other_company: 'दुसऱ्या कंपनीसोबत काम करतो/करते', page: 'हे पान वापरणे कठीण होते', other: 'दुसरे कारण' },
     goodbye: 'ठीक आहे. आम्ही तुम्हाला पुन्हा संदेश पाठवणार नाही.', closed: 'ही ऑफर बंद झाली आहे.', joined: 'तुम्ही सामील झाला आहात. धन्यवाद!', openBoard: 'लीडरबोर्ड पाहा', choose: 'निवडा', wait: 'कृपया थांबा…',
-    errName: 'कृपया तुमचे नाव लिहा.', errPhone: 'कृपया 10 अंकी मोबाइल नंबर लिहा.', errConsent: 'कृपया संमती द्या, किंवा पान बंद करा.',
+    errName: 'कृपया तुमचे नाव लिहा.', errPhone: 'कृपया 10 अंकी मोबाइल नंबर लिहा.', errYears: 'कृपया अनुभवाची वर्षे 0 ते 60 मध्ये पूर्ण संख्येत लिहा, किंवा रिकामे सोडा.', errConsent: 'कृपया संमती द्या, किंवा पान बंद करा.',
     board: '{district} लीडरबोर्ड', rank: 'तुमचे स्थान', points: 'गुण', level: 'स्तर', benefit: 'फायदा', toNext: '{level} साठी आणखी {n} गुण', earn: 'गुण कसे मिळतात',
     earnBy: { joined: 'सामील झाल्याबद्दल', profile: 'अनुभव आणि कामे सांगितल्याबद्दल', training: 'प्रशिक्षण पूर्ण केल्याबद्दल', friend: 'तुमच्या कोडने मित्र सामील झाल्यावर' },
     code: 'तुमचा कोड', codeHelp: 'मित्राने सामील होताना हा कोड लिहावा.', hidden: 'आणखी {n} सदस्यांनी नाव न दाखवण्यास सांगितले आहे.', forget: 'माझी माहिती हटवा', forgetSure: 'तुमची माहिती आणि गुण लगेच हटवले जातील. पुढे जायचे?', forgotten: 'तुमची माहिती हटवली आहे.', you: 'तुम्ही',

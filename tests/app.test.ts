@@ -4,6 +4,7 @@ import { hashPassword } from '../src/server/auth.ts'
 import type { Db } from '../src/server/db.ts'
 import { aiFromEnv } from '../src/server/llm.ts'
 import { maskText } from '../src/server/mask.ts'
+import { EditForm } from '../src/server/campaigns.ts'
 import { work, workJob } from '../src/server/runs.ts'
 import { TEXT } from '../src/shared/join-text.ts'
 import { newDb, tinyPdf } from './helpers/fakes.ts'
@@ -244,6 +245,22 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     const now = (await call(`/runs/${id}/leads`, { cookie })).json.leads.find((l: { id: number }) => l.id === lead.id)
     expect(now).toMatchObject({ chosen: false, review: 'rejected', reviewed_by: 'Mani' })
   })
+
+  it('a wrong quote from an older version is taken again from the saved copy', async () => {
+    const cookie = await loginAs('review-test')
+    await addLookup(db)
+    const { id } = (await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda.' } })).json
+    await busy
+    type Shown = { name: string; evidence: { kind: string; quote: string }[] }
+    const quotes = async () => ((await call(`/runs/${id}/leads`, { cookie })).json.leads as Shown[]).flatMap((l) => l.evidence.filter((e) => e.kind === 'state_list').map((e) => `${l.name}: ${e.quote}`))
+    const right = await quotes()
+    expect(right.length).toBeGreaterThan(5)
+    // The row of a neighbour, and a quote that runs into the next row
+    await db.rows(`UPDATE evidence SET data = data || '{"quote": "9 | Some Other Firm | Lake Road"}'::jsonb WHERE kind = 'state_list'`)
+    expect(await quotes()).toEqual(right)
+    await db.rows(`UPDATE evidence SET data = data || jsonb_build_object('quote', '1 | ' || (data->>'name') || ' | Lake Road / 2 | Some Other Firm') WHERE kind = 'state_list'`)
+    expect(await quotes()).toEqual(right)
+  })
 })
 
 describe('small things that must not go wrong', () => {
@@ -252,6 +269,19 @@ describe('small things that must not go wrong', () => {
     expect(maskText('Office 09000000011, 0870-2444646')).toBe('Office 90••••••11, 0870-2444646')
     expect(maskText('Call 90000 00011 or +91 9000000012, info@lake.in, boss[at]lake[dot]in')).toBe('Call 90••••••11 or 90••••••12, in••@lake.in, bo••[at]lake[dot]in')
     expect(maskText('Hanumakonda 506001, 237 installations, 1-2-345')).toBe('Hanumakonda 506001, 237 installations, 1-2-345')
+    expect(maskText('Call 9000 000 011, 900-000-0012 or +91 9000-000-013')).toBe('Call 90••••••11, 90••••••12 or 90••••••13')
+    const address = 'H.No 6-1-99 506001, 8-7-650 506001, Plot 900 506 001'
+    expect(maskText(address)).toBe(address)
+  })
+  it('a form error is a sentence for people, never the words of the checker', async () => {
+    const form = { name: 'Asha Verma', phone: '9000000077', kind: 'freelancer', district: 'WARANGAL', years: 3, skills: [], consent: true, consentText: TEXT.te.consent, showOnBoard: true }
+    const error = async (over: object) => (await call('/join/some-link', { body: { ...form, ...over } })).json.error as string
+    for (const years of [2010, 2.5, -3, 'ten']) expect(await error({ years })).toBe('Please write your years of experience as a whole number from 0 to 60, or leave it empty.')
+    expect(await error({ years: null })).toBe('This link does not work any more.')
+    expect(await error({ name: 'A' })).toBe('Please write your name.')
+    expect(await error({ kind: 'robot' })).toBe('Something in the form is not right. Please check the fields and try again.')
+    const texts = { english: { first: '', followup: '' }, regional: { first: '', followup: '' } }
+    for (const places of [0, 2.5, 9000, null]) expect(EditForm.safeParse({ angle: 'Same angle', offer: [], places, texts }).error!.issues[0]!.message).toBe('Please write the places as a whole number from 1 to 5,000.')
   })
   it('every join text is there in every language, in its own script', () => {
     const script = { te: /\p{Script=Telugu}/u, hi: /\p{Script=Devanagari}/u, mr: /\p{Script=Devanagari}/u }

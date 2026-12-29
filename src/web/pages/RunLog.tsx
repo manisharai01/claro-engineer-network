@@ -1,8 +1,14 @@
 import { useState } from 'react'
+import { asLines, inWords } from '../lines.ts'
 import type { RunInfo } from '../types.ts'
 import { clock, list, Out, Pill, place, usd } from '../ui.tsx'
 
 const AGENT: Record<string, string> = { planner: 'Planner', scout: 'Scout', reader: 'Reader', analyst: 'Analyst', campaign: 'Campaign manager', translator: 'Translator', learner: 'Learner', system: 'System' }
+
+function Lines({ detail }: { detail: unknown }) {
+  const calls = (detail as { calls?: unknown }).calls
+  return <div className="lines">{asLines(calls ?? detail).map((l, i) => <div key={i} style={{ paddingLeft: `${l.depth}rem` }}>{l.text}</div>)}</div>
+}
 
 export default function RunLog({ info, working }: { info: RunInfo; working: boolean }) {
   const [only, setOnly] = useState<'all' | 'problems' | string>('all')
@@ -19,7 +25,7 @@ export default function RunLog({ info, working }: { info: RunInfo; working: bool
   const last = steps.at(-1)
   return (
     <>
-      {working && last && <p className="now-line"><span className="live">Now</span> <strong>{AGENT[last.agent] ?? last.agent}</strong> <span className="muted">{last.action}</span> {last.summary}</p>}
+      {working && last && <p className="now-line"><span className="live">Now</span> <strong>{AGENT[last.agent] ?? last.agent}</strong> <span className="muted">{last.action}</span> {inWords(last.summary)}</p>}
       <dl className="numbers">{numbers.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {p && (
         <section className="card">
@@ -41,8 +47,8 @@ export default function RunLog({ info, working }: { info: RunInfo; working: bool
               <time dateTime={s.created_at}>{clock(s.created_at)}</time>
               <div>
                 <strong>{AGENT[s.agent] ?? s.agent}</strong> <span className="muted">{s.action}</span>
-                <p>{s.summary}{s.url && <> <Out href={s.url}>source</Out></>}</p>
-                {s.detail != null && <details><summary>Details</summary><pre>{JSON.stringify(s.detail, null, 1)}</pre></details>}
+                <p>{inWords(s.summary)}{s.url && <> <Out href={s.url}>source</Out></>}</p>
+                {s.detail != null && <details><summary>Details</summary><Lines detail={s.detail} /></details>}
               </div>
               <span className="muted small nowrap">{s.model ? `${usd(s.cost)} · ${(s.tokens_in + s.tokens_out).toLocaleString('en-IN')} tokens` : ''}</span>
             </li>

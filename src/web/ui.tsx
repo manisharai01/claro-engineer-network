@@ -40,7 +40,8 @@ export function useLang(own: Exclude<Lang, 'en'> | undefined): [Lang, (l: Lang) 
     if (!own) return
     let kept: string | null = null
     try { kept = localStorage.getItem('lang') } catch { /* storage can be switched off */ }
-    setLang(kept === 'en' ? 'en' : own)
+    // The link in an English message asks for English. What a person picked on the page counts more.
+    setLang((kept ?? new URLSearchParams(location.search).get('lang')) === 'en' ? 'en' : own)
   }, [own])
   useEffect(() => { document.documentElement.lang = lang }, [lang])
   return [lang, (l) => { setLang(l); try { localStorage.setItem('lang', l) } catch { /* then it is only for this page */ } }]

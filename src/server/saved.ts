@@ -3,6 +3,7 @@ import type { SavedBlock } from '../shared/types.ts'
 import { pageWords } from './agents/reader.ts'
 import { maskEmail, maskPhone, maskText } from './mask.ts'
 import { sourceByKey } from './sources.ts'
+import { decoded } from './tools/udyam.ts'
 
 /** Shows a saved copy the way a person reads it: lists as tables, a website as its words. Contact details are shortened, as on every screen. */
 export function readable(s: { source_key: string; content: string }): SavedBlock[] {
@@ -37,7 +38,7 @@ function listBlocks(content: string): SavedBlock[] {
   for (const line of content.split(/\r?\n/).map(joined).filter(Boolean)) {
     const page = /^\[page (\d+)\]$/.exec(line)
     const last = out.at(-1)
-    const lines = (cell: string) => maskText(cell.trim().replace(/\s*~\s*/g, '\n'))
+    const lines = (cell: string) => maskText(decoded(cell.trim().replace(/\s*~\s*/g, '\n')))
     if (page) out.push({ title: `Page ${page[1]}` })
     else if (line.includes('|')) {
       const row = line.split('|').map(lines)

@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio'
 import { z } from 'zod'
 import { READ_LIST, READ_WEBSITE } from '../../../prompts/reader.ts'
 import { fence, findOrders, groundRecord } from '../../core/guard.ts'
-import { cleanEmail, cleanPhone, isPlaceholder, nameTokens } from '../../core/match.ts'
+import { cleanEmail, cleanPhone, isPlaceholder, nameKey, nameTokens } from '../../core/match.ts'
 import type { FoundBusiness } from '../../shared/types.ts'
 import { json } from '../db.ts'
 import { askJson, inParallel, type Ctx } from '../llm.ts'
@@ -39,26 +39,45 @@ export function chunksOf(text: string, max = 7000): string[] {
 
 const flat = (s: string) => s.replaceAll(CELL_BREAK, ' ').replace(/\s+/g, ' ').trim()
 
+/** Is the whole name in this text? Only letters and digits count, so dots and line breaks do not matter. An email is not a name. */
+export function showsName(name: string, text: string): boolean {
+  const words = text.replace(/\S*@\S*/g, ' ')
+  return [nameKey(words), words.toLowerCase().replace(/[^a-z0-9]+/g, '')].some((t) => t.includes(nameKey(name)))
+}
+
+/** "47 | HILLPEAK ENERGIES | …" is row 47 of its table. */
+const rowNumber = (line: string) => Number(/^\s*(\d{1,4})\.?\s*\|/.exec(line)?.[1] ?? NaN)
+
 /** The lines of the page that support a record. Picked by code, so it is a real quote. */
 export function quoteFor({ name, phones, emails, pin }: Pick<FoundBusiness, 'name' | 'phones' | 'emails' | 'pin'>, text: string): string {
   const words = nameTokens(name)
   const lines = text.split('\n')
-  let best = 0
-  let at = -1
-  lines.forEach((l, i) => {
-    const low = l.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
-    const hits = words.filter((w) => low.includes(w)).length
-    if (hits > best) { best = hits; at = i }
-  })
-  if (at < 0) return ''
-  // A row of a list can run over a few lines. It ends where all facts of the record are shown.
   const shown = (t: string) => {
     const digits = t.replace(/\D/g, '')
     const letters = t.toLowerCase().replace(/[\s/]+/g, '')
     return [...phones, pin ?? ''].filter((x) => x && digits.includes(x)).length + emails.filter((e) => letters.includes(e)).length
   }
-  const rows = [1, 2, 3, 4].map((n) => flat(lines.slice(at, at + n).join(' / ')))
-  const row = rows.find((r) => r.length >= 90 && shown(r) === shown(rows[3]!)) ?? rows[3]!
+  // A row can run over a few lines, and such a line can start with a house number. So row 47 ends where row 48 starts.
+  const rowAt = (i: number) => {
+    const own = rowNumber(lines[i]!)
+    const next = lines.slice(i + 1, i + 4).map(rowNumber).findIndex((n) => (Number.isNaN(own) ? !Number.isNaN(n) : n === own + 1))
+    return lines.slice(i, next < 0 ? i + 4 : i + 1 + next)
+  }
+  // The whole name counts more than single words of it: "Enterprises" stands in many rows. Then the row that shows most of the record.
+  let best = 0
+  let at = -1
+  lines.forEach((l, i) => {
+    const low = l.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+    const hits = words.filter((w) => low.includes(w)).length
+    if (!hits) return
+    const points = (showsName(name, l) ? 10_000 : 0) + hits * 100 + shown(rowAt(i).join(' '))
+    if (points > best) { best = points; at = i }
+  })
+  if (at < 0) return ''
+  // The quote ends where all facts of the record are shown
+  const rows = rowAt(at).map((_, n, row) => flat(row.slice(0, n + 1).join(' / ')))
+  const all = rows.at(-1)!
+  const row = rows.find((r) => r.length >= 90 && shown(r) === shown(all)) ?? all
   // The lists name a contact person. We look for businesses, so that part is not kept.
   return row.replace(/(?:cont(?:act)?\.?\s*person)[^|/]*/gi, '… ').slice(0, 420).trim()
 }

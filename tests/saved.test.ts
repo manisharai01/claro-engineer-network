@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readable } from '../src/server/saved.ts'
+import { parseRegisterPage } from '../src/server/tools/udyam.ts'
 import { portalText } from './helpers/town.ts'
 
 describe('a saved copy on the screen', () => {
@@ -28,6 +29,12 @@ describe('a saved copy on the screen', () => {
       { rows: [['Sl.No.', 'Name', 'Phone'], ['1', 'HILLPEAK\nENERGIES', '90••••••01']] },
       { title: 'Page 2' }, { rows: [['2', 'LOTUS BAY SOLAR', 'lo••@example.in']] },
     ])
+  })
+
+  it('shows "&", also where the register writes it twice in code', () => {
+    expect(readable({ source_key: 'udyam', content: 'HILLPEAK &amp; SONS | sy.no. 10/A &amp;11 | 506001' })).toEqual([{ rows: [['HILLPEAK & SONS', 'sy.no. 10/A &11', '506001']] }])
+    const page = '<table id="example1"><tr><th>Enterprise Name</th><th>Address</th><th>District</th><th>PIN</th></tr><tr><td>HILLPEAK &amp;amp; SONS SOLAR</td><td>10/A &amp;amp;11 LAKE ROAD</td><td>HANUMAKONDA</td><td>506001</td></tr></table>'
+    expect(parseRegisterPage(page).records[0]).toMatchObject({ name: 'HILLPEAK & SONS SOLAR', address: '10/A &11 LAKE ROAD', quote: 'HILLPEAK & SONS SOLAR | 10/A &11 LAKE ROAD | HANUMAKONDA | 506001' })
   })
 
   it('shows a website as its words, never as code', () => {

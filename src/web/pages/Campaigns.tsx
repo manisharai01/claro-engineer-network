@@ -37,8 +37,10 @@ function Money({ page }: { page: CampaignPage }) {
   )
 }
 
+const sample = (text: string) => fill(text, 'Ravi', 'link to the join page')
+
 function Phone({ text }: { text: string }) {
-  return <div className="phone"><div className="bubble">{fill(text, 'Ravi', 'link to the join page')}</div></div>
+  return <div className="phone"><div className="bubble">{sample(text)}</div></div>
 }
 
 function Texts({ c }: { c: Campaign }) {
@@ -48,8 +50,8 @@ function Texts({ c }: { c: Campaign }) {
     <div>
       <div className="chips" role="group" aria-label="Language"><button type="button" className="chip" aria-pressed={lang === 'english'} onClick={() => setLang('english')}>English</button><button type="button" className="chip" aria-pressed={lang === 'regional'} onClick={() => setLang('regional')}>{c.language}</button></div>
       <div className="two">
-        <div><h4>WhatsApp message</h4><Phone text={t.first} />{lang === 'regional' && c.back_translation && <p className="small"><strong>Reads in English as:</strong> {c.back_translation.first}</p>}</div>
-        <div><h4>Follow-up after 3 days</h4><Phone text={t.followup} />{lang === 'regional' && c.back_translation && <p className="small"><strong>Reads in English as:</strong> {c.back_translation.followup}</p>}</div>
+        <div><h4>WhatsApp message</h4><Phone text={t.first} />{lang === 'regional' && c.back_translation && <p className="small pre"><strong>Reads in English as:</strong> {sample(c.back_translation.first)}</p>}</div>
+        <div><h4>Follow-up after 3 days</h4><Phone text={t.followup} />{lang === 'regional' && c.back_translation && <p className="small pre"><strong>Reads in English as:</strong> {sample(c.back_translation.followup)}</p>}</div>
       </div>
       {lang === 'regional' && <p className="small muted">{c.back_translation ? 'Translated back by another AI call that did not see the English text. A native speaker should still read it before real use.' : 'Not translated back yet. Save the text again to try once more.'}</p>}
     </div>
@@ -91,8 +93,10 @@ function TesterRow({ t, c, reload }: { t: Tester; c: Campaign; reload: () => Pro
   const [lang, setLang] = useState<'english' | 'regional'>('english')
   const [copied, setCopied] = useState('')
   const step = t.joined_at ? 'joined' : t.declined_at ? 'no' : t.sent_at ? 'followup' : 'first'
+  // The page opens in the language of the message
+  const inEnglish = lang === 'english' ? 'lang=en' : ''
   // Testers know it is a test, and nobody they forward it to can take it for a real offer
-  const text = `[${TEST_LINE}]\n\n${fill(c.texts[lang][step === 'followup' ? 'followup' : 'first'], t.label, t.link)}`
+  const text = `[${TEST_LINE}]\n\n${fill(c.texts[lang][step === 'followup' ? 'followup' : 'first'], t.label, [t.link, inEnglish].filter(Boolean).join('?'))}`
   const sent = async () => { await post(`/testers/${t.id}/sent`); await reload() }
   const copy = async () => {
     try { await navigator.clipboard.writeText(text) } catch { throw new Error('The browser did not allow copying. Please use "Open in WhatsApp".') }
@@ -109,7 +113,7 @@ function TesterRow({ t, c, reload }: { t: Tester; c: Campaign; reload: () => Pro
           <select aria-label={`Language for ${t.label}`} value={lang} onChange={(e) => setLang(e.target.value as 'english' | 'regional')}><option value="english">English</option><option value="regional">{c.language}</option></select>
           <Button small run={copy}>{copied || `Copy ${step === 'followup' ? 'follow-up' : 'message'}`}</Button>
           <a className="btn small" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => void sent()}>Open in WhatsApp</a>
-          <a className="btn small" href={`${t.link}?preview`} target="_blank" rel="noreferrer">Preview page</a>
+          <a className="btn small" href={`${t.link}?${['preview', inEnglish].filter(Boolean).join('&')}`} target="_blank" rel="noreferrer">Preview page</a>
         </div>
       )}
     </li>

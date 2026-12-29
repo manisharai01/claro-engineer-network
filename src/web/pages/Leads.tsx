@@ -65,7 +65,8 @@ export default function Leads({ id, finished, changed }: { id: number; finished:
   // Starts with the list that has something in it
   const show = pick ?? (all.some((l) => l.chosen) ? 'picked' : all.some((l) => l.verdict === 'needs_review') ? 'needs_review' : 'all')
   const filters = [['picked', 'Picked', n((l) => l.chosen)], ['verified', 'Verified', n((l) => l.verdict === 'verified')], ['needs_review', 'Needs review', n((l) => l.verdict === 'needs_review')], ['not_enough_evidence', 'Not enough evidence', n((l) => l.verdict === 'not_enough_evidence')], ['all', 'All', all.length]] as const
-  const shown = all.filter((l) => (show === 'all' || (show === 'picked' ? l.chosen : l.verdict === show)) && l.name.toLowerCase().includes(find.toLowerCase()))
+  const named = all.filter((l) => l.name.toLowerCase().includes(find.trim().toLowerCase()))
+  const shown = named.filter((l) => show === 'all' || (show === 'picked' ? l.chosen : l.verdict === show))
   return (
     <>
       <p className="muted">The score is worked out by fixed rules from the evidence. The AI collects facts and gives no points.</p>
@@ -92,7 +93,9 @@ export default function Leads({ id, finished, changed }: { id: number; finished:
           )
         })}
       </ul>
-      {!shown.length && <p className="muted">No business fits this filter.</p>}
+      {!shown.length && (named.length && find.trim()
+        ? <Notice>No business with “{find.trim()}” in its name is in this group. In the whole list there {named.length === 1 ? 'is 1' : `are ${named.length}`}. <button type="button" className="linklike" onClick={() => setShow('all')}>Search in all</button></Notice>
+        : <p className="muted">No business fits this filter.</p>)}
     </>
   )
 }

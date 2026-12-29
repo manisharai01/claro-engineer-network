@@ -26,6 +26,8 @@ export default function Join({ token }: { token: string }) {
     const phone = text('phone').replace(/\D/g, '').replace(/^(?:0|91)(?=\d{10}$)/, '')
     if (text('name').length < 2 || /\d/.test(text('name'))) return setProblem(t.errName)
     if (!/^[6-9]\d{9}$/.test(phone)) return setProblem(t.errPhone)
+    // The field knows its own limits, also for "2.5"
+    if (!(e.currentTarget.elements.namedItem('years') as HTMLInputElement).validity.valid) return setProblem(t.errYears)
     if (!f.get('consent')) return setProblem(t.errConsent)
     if (preview) return setProblem('This is only a preview. Nothing is saved.')
     setBusy(true); setProblem('')
@@ -34,6 +36,7 @@ export default function Join({ token }: { token: string }) {
         name: text('name'), phone, kind: text('kind'), district: text('district'), years: text('years') === '' ? null : Number(text('years')), skills,
         referral: text('referral') || undefined, consent: true, consentText: t.consent, showOnBoard: !!f.get('showMe'),
       })
+      setLang(lang) // kept, so that the leaderboard opens in the same language
       go(`/board/${code}`)
     } catch (x) { setProblem((x as Error).message); setBusy(false) }
   }

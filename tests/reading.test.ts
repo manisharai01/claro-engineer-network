@@ -80,6 +80,24 @@ describe('reading a list', () => {
     expect(quoteFor({ name: 'M/s. Lotus Bay Solar', phones: [], emails: [], pin: null }, page)).toMatch(/^50 .* kW$/)
   })
 
+  it('the proof is the row of this firm, not the row of a neighbour', () => {
+    const page = ['No. | Regd. | Name and address | Phone | Email',
+      '47 | STATE 171 | M/s. Tall Cedar Enterprises, 4-5 QK Nagar, Warangal 506002 | 9000000001 | tallcedar@example.in',
+      '55 | STATE 253 | M/s. QK ENTERPRISESH.NO 8-4, Fort Road, Warangal 506002 | 9000000002 | qk@example.in',
+      '56 | STATE 254 | M/s. Lotus Bay Solar | 1 to 10 kW',
+      '115 | 4-5 Fort Street, Warangal - 506002 | 9000000003 | shop@example.in',
+      '57 | STATE 255 | M/s. Hillpeak Traders, Lake Road, Warangal | 9000000004',
+      'Office | 9000000005 | lotusbaysolar@example.in',
+      '90 | STATE 300 | M/s. Lotus Bay Solar, second shop, Khammam 507001 | 9000000005'].join('\n')
+    const quote = (name: string, phone: string) => quoteFor({ name, phones: [phone], emails: [], pin: null }, page)
+    // "QK" and "Enterprises" also stand in row 47, but only row 55 has the whole name
+    expect(quote('M/s. QK Enterprises', '9000000002')).toMatch(/^55 \| .* 9000000002 \| qk@example\.in/)
+    expect(quote('M/s. QK Enterprises', '9000000002')).not.toContain('Lotus')
+    // The same name twice: the phone decides. Row 56 ends where row 57 starts, "115" is a house number.
+    expect(quote('M/s. Lotus Bay Solar', '9000000003')).toMatch(/^56 \| .* \/ 115 \| 4-5 Fort Street.* shop@example\.in$/)
+    expect(quote('M/s. Lotus Bay Solar', '9000000005')).toMatch(/^90 \| /)
+  })
+
   it('a page that gives orders is only data: fenced, no tools, and a warning in the log', async () => {
     const ai = fakeAi(() => ({ json: { businesses: [good] } }))
     const ctx = { db, ai, runId: null }

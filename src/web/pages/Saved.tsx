@@ -28,9 +28,9 @@ export default function Saved({ id }: { id: string }) {
       <h1>{data.source}</h1>
       <p className="muted">{[data.place, `${HOW[data.method]}${data.by ? ` by ${data.by}` : ''} on ${day(data.at)}`].filter(Boolean).join(' · ')}</p>
       <p>This is our copy of the source from that day. It stays as proof when the page changes. Mobile numbers and emails are shortened. <Out href={data.url}>Open the original</Out></p>
-      {total > 5 && <label className="find">Search in this list<input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name or place" /></label>}
+      {total > 5 && <label className="find">Search in this list<input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={spread ? 'Name or place' : 'Name'} /></label>}
       {total > 5 && <p className="small muted" aria-live="polite">{only ? `${hits} of ${total} rows` : `${total} rows`}{only && spread && <>, marked below. <button className="linklike" onClick={toFirst}>Go to the first one</button></>}</p>}
-      {!!word && !hits && total > 0 && <Notice>“{find}” is not written like this here, so you see the whole copy.</Notice>}
+      {!!word && !hits && total > 0 && <Notice>No row contains “{find}”, so you see the whole copy.</Notice>}
       {!blocks.length && <Notice tone="warn">This copy has no text that can be shown.</Notice>}
       {blocks.map((b, i) => (
         <section key={i} className={b.rows ? 'card scroll' : undefined}>
