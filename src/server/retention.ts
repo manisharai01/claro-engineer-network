@@ -1,5 +1,6 @@
 import { POLICY } from '../shared/policy.ts'
 import { json, type Db } from './db.ts'
+import { spent } from './llm.ts'
 
 /** Deletes everything that was collected, 30 days after the review. Runs every day and on a button. */
 
@@ -30,6 +31,9 @@ export const setReviewDate = (db: Db, day: string) => put(db, 'review_date', day
 export async function deleteEverything(db: Db): Promise<void> {
   const tables = (await db.rows<{ t: string }>(`SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public'`)).map((x) => x.t)
     .filter((t) => !KEEP.includes(t) && !t.startsWith('_') && !/migration/i.test(t) && OURS.has(t))
+  // The log goes too, so the costs are kept as numbers. Otherwise a deletion would be a way around the AI limits.
+  const { day, month } = await spent(db, null)
+  await put(db, 'ai_before_deletion', { at: new Date().toISOString(), day, month })
   await db.rows(`TRUNCATE ${tables.join(', ')} RESTART IDENTITY CASCADE`)
   await db.rows(`DELETE FROM settings WHERE key = 'review_date'`)
   await put(db, 'last_deleted', new Date().toISOString().slice(0, 10))

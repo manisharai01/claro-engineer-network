@@ -3,6 +3,7 @@ import { learn, nextVersion, type Suggestion } from '../src/server/agents/learne
 import type { Plan } from '../src/server/agents/planner.ts'
 import { addTester, approve, board, committedFor, decline, edit, EditForm, forgetMember, givePoints, join, JoinForm, joinView, markOpened, markSent, reject, shownName, type CampaignRow } from '../src/server/campaigns.ts'
 import { json, type Db } from '../src/server/db.ts'
+import { spent } from '../src/server/llm.ts'
 import { deleteEverything, deleteIfDue, retention, setReviewDate } from '../src/server/retention.ts'
 import { POLICY } from '../src/shared/policy.ts'
 import type { OfferLine } from '../src/shared/types.ts'
@@ -89,7 +90,6 @@ describe('approval and the money limits', () => {
     expect(await committedFor(db, 1)).toBe(0)
   })
 
-  it('a text with a false promise can be saved but not approved', async () => {
   it('writes only real changes into the history', async () => {
     const id = await draft()
     const c = await get(id)
@@ -98,6 +98,7 @@ describe('approval and the money limits', () => {
     expect(last!.detail.changed).toEqual([`places: ${c.places} → 12`])
   })
 
+  it('a text with a false promise can be saved but not approved', async () => {
     const id = await draft()
     const texts = { english: { ...base.english, first: base.english.first.replace('Details', 'You will earn ₹50,000 per month. Details') }, regional: base.regional }
     const problems = await edit(ctx(), id, 'Mani', EditForm.parse({ angle: 'Same angle', offer: (await get(id)).offer, places: 20, texts }))
@@ -292,6 +293,16 @@ describe('deleting the data', () => {
     const day = (n: number) => new Date(Date.now() + n * 864e5)
     expect(await deleteIfDue(db, day(58))).toBe(false)
     expect(await deleteIfDue(db, day(61))).toBe(true)
+  })
+  it('does not set the AI limits back to zero', async () => {
+    await db.rows("INSERT INTO steps (run_id, agent, action, summary, cost_usd, created_at) VALUES (1, 'scout', 'x', 'today', 0.25, now()), (1, 'scout', 'x', 'last week', 0.5, now() - interval '7 days'), (1, 'scout', 'x', 'long ago', 1, now() - interval '40 days')")
+    expect(await spent(db, 1)).toEqual({ run: 1.75, day: 0.25, month: 0.75 })
+    await deleteEverything(db)
+    expect(await spent(db, 1)).toEqual({ run: 0, day: 0.25, month: 0.75 })
+    await deleteEverything(db)
+    expect(await spent(db, 1)).toEqual({ run: 0, day: 0.25, month: 0.75 })
+    await db.rows("UPDATE settings SET value = jsonb_set(value, '{at}', to_jsonb((now() - interval '31 days')::text)) WHERE key = 'ai_before_deletion'")
+    expect(await spent(db, 1)).toEqual({ run: 0, day: 0, month: 0 })
   })
   it('leaves no collected table out', async () => {
     await deleteEverything(db)

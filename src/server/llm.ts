@@ -92,12 +92,13 @@ export function costOf(model: string, u: Anthropic.Usage): number {
   )
 }
 
-/** What the AI has cost so far: this goal, the last 24 hours, the last 30 days. */
+/** What the AI has cost so far: this goal, the last 24 hours, the last 30 days. The costs from before a deletion still count. */
 export async function spent(db: Query, runId: number | null) {
   return (await db.one<{ run: number; day: number; month: number }>(
-    `SELECT COALESCE(SUM(cost_usd) FILTER (WHERE run_id = $1), 0)::float8 AS run,
-            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '24 hours'), 0)::float8 AS day,
-            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '30 days'), 0)::float8 AS month FROM steps`, [runId]))!
+    `WITH old AS (SELECT (value->>'at')::timestamptz AS at, (value->>'day')::float8 AS day, (value->>'month')::float8 AS month FROM settings WHERE key = 'ai_before_deletion')
+     SELECT COALESCE(SUM(cost_usd) FILTER (WHERE run_id = $1), 0)::float8 AS run,
+            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '24 hours'), 0)::float8 + COALESCE((SELECT day FROM old WHERE at > now() - interval '24 hours'), 0) AS day,
+            COALESCE(SUM(cost_usd) FILTER (WHERE created_at > now() - interval '30 days'), 0)::float8 + COALESCE((SELECT month FROM old WHERE at > now() - interval '30 days'), 0) AS month FROM steps`, [runId]))!
 }
 export const monthLimitReached = (limit: number) => `The AI limit of $${limit.toFixed(2)} for 30 days is used up, so the AI stops here. It protects the budget of this demo.`
 
