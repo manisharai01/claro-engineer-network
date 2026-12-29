@@ -205,6 +205,16 @@ describe('when things go wrong', () => {
     expect((await log()).at(-1)).toMatchObject({ status: 'warn', summary: expect.stringContaining('no new campaign yet') })
   })
 
+  it('lets the AI replace its own draft, for example after reading the text back', async () => {
+    await addLookup(db)
+    const id = await createRun(db, goal, 'Test')
+    const campaign: Script = (_, turn) => ({ calls: [[campaignCall(), campaignCall({ places: 9000 }), campaignCall({ angle: 'A clearer text.' }), campaignCall(SMALL)][turn - 1] ?? { name: 'done', input: {} }] })
+    await work({ db, ai: townAi({ campaign }), net: town() }, id)
+    expect((await log()).some((s) => s.summary.includes('"Busy firms" is not saved, the version from before stays'))).toBe(true)
+    expect(await db.rows('SELECT s.name, c.angle FROM campaigns c JOIN segments s ON s.id = c.segment_id ORDER BY c.id')).toEqual([{ name: 'Busy firms', angle: 'A clearer text.' }, { name: 'Growing firms', angle: SMALL.angle }])
+    expect(await db.rows('SELECT id FROM segments')).toHaveLength(2)
+  })
+
   it('writes new campaigns only for businesses without an approved one', async () => {
     await addLookup(db)
     const id = await createRun(db, goal, 'Test')

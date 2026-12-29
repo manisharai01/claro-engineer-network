@@ -125,10 +125,10 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
   // A second try after a crash starts clean, but never touches what a person decided on
   await ctx.db.rows(`DELETE FROM segments s WHERE run_id = $1 AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.segment_id = s.id AND c.status <> 'draft')`, [runId])
 
-  const saved: { id: number; name: string; rule: SegmentRule; offer: string }[] = []
+  let saved: { id: number; name: string; rule: SegmentRule; offer: string }[] = []
   const offerKey = (offer: OfferLine[]) => offer.map((o) => `${o.qty} ${o.item}`).sort().join(', ')
-  const groupsWith = (rule: SegmentRule) => assignSegments([...saved.map((s) => ({ rule: s.rule })), { rule }], leads)
-  const membersOf = (rule: SegmentRule) => groupsWith(rule).at(-1)!.members
+  const groupsWith = (rule: SegmentRule, before = saved) => assignSegments([...before.map((s) => ({ rule: s.rule })), { rule }], leads)
+  const membersOf = (rule: SegmentRule, before = saved) => groupsWith(rule, before).at(-1)!.members
 
   const tools = [
     tool({
@@ -156,7 +156,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
     }),
     tool({
       name: 'save_campaign',
-      description: 'Saves one segment with its campaign as a draft for the manager. Checks limits and wording first and reports every problem.',
+      description: 'Saves one segment with its campaign as a draft for the manager. Checks limits and wording first and reports every problem. The same segmentName again replaces the draft saved before.',
       input: z.object({
         segmentName: z.string(), rule: Rule, segmentReason: z.string(),
         angle: z.string(), offer: Offer, places: z.number().int(), whyItFits: z.string(),
@@ -164,13 +164,16 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
       }),
       run: async (c) => {
         const problems: string[] = []
-        if (saved.length >= most) problems.push(`There are already ${saved.length} segments. Call done.`)
+        // The AI sees how its regional text reads in English and may want to write it better
+        const old = saved.find((s) => s.name === c.segmentName)
+        const others = saved.filter((s) => s !== old)
+        if (others.length >= most) problems.push(`There are already ${others.length} segments. Call done.`)
         problems.push(...ruleErrors(c.rule))
-        const members = problems.length ? [] : membersOf(c.rule)
+        const members = problems.length ? [] : membersOf(c.rule, others)
         if (!problems.length && members.length < C.minSegmentSize) problems.push(`This segment has ${members.length} businesses, it needs ${C.minSegmentSize}.`)
-        problems.push(...checkOffer(c.offer, c.places, await plannedSpend(ctx.db, runId)).errors)
+        problems.push(...checkOffer(c.offer, c.places, await plannedSpend(ctx.db, runId, old?.id ?? null)).errors)
         problems.push(...lintFair([c.segmentName, c.segmentReason, c.angle, c.whyItFits].join('\n')))
-        const twin = [...kept.map((g) => ({ name: g.name, offer: offerKey(g.offer!) })), ...saved].find((s) => s.offer === offerKey(c.offer))
+        const twin = [...kept.map((g) => ({ name: g.name, offer: offerKey(g.offer!) })), ...others].find((s) => s.offer === offerKey(c.offer))
         if (twin) problems.push(`"${twin.name}" already has the same offer. A group of its own makes sense only when it needs something else. Choose the offer for what this group lacks, or group the businesses in another way.`)
         const texts: CampaignText = { english: c.english, regional: c.regional }
         problems.push(...textProblems(texts, lang, c.offer, null))
@@ -179,11 +182,12 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
           back = await translateBack(ctx, c.regional, plan.language).catch((e) => { if ((e as Error).name === 'BudgetError') throw e; return null })
           if (back) problems.push(...textProblems(texts, lang, c.offer, back))
         }
-        if (problems.length) throw new Error(`"${c.segmentName}" is not saved. Fix this and save again: ${problems.join(' ')}`)
+        if (problems.length) throw new Error(`"${c.segmentName}" is not saved${old ? ', the version from before stays' : ''}. Fix this and save again: ${problems.join(' ')}`)
         const id = await insertCampaign(ctx, runId, plan.language, { segment: { name: c.segmentName, rule: c.rule, reason: c.segmentReason }, angle: c.angle, whyItFits: c.whyItFits, offer: c.offer, places: c.places, texts, back })
-        saved.push({ id, name: c.segmentName, rule: c.rule, offer: offerKey(c.offer) })
+        if (old) await ctx.db.rows('DELETE FROM segments WHERE id = (SELECT segment_id FROM campaigns WHERE id = $1)', [old.id])
+        saved = [...others, { id, name: c.segmentName, rule: c.rule, offer: offerKey(c.offer) }]
         const m = checkOffer(c.offer, c.places)
-        await logStep(ctx.db, runId, { agent: 'campaign', action: 'saves a draft', summary: `"${c.segmentName}": ${members.length} businesses. ${describeOffer(c.offer)}. ${rupees(m.costPerEngineer)} per engineer, at most ${rupees(m.maxSpend)}` })
+        await logStep(ctx.db, runId, { agent: 'campaign', action: old ? 'replaces a draft' : 'saves a draft', summary: `"${c.segmentName}": ${members.length} businesses. ${describeOffer(c.offer)}. ${rupees(m.costPerEngineer)} per engineer, at most ${rupees(m.maxSpend)}` })
         return { saved: true, businesses: members.length, reads_in_english_as: back }
       },
     }),

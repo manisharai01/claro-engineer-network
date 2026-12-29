@@ -29,6 +29,6 @@ Step 3, WhatsApp messages in English and ${language}: a first message and a foll
 - No pressure ("hurry", "limited time"), no promise of work or income, no claim to be from or approved by the government.
 - First message up to ${POLICY.campaign.message.maxChars} characters, follow-up up to ${POLICY.campaign.message.followupMaxChars}.
 
-Save each campaign with save_campaign. It checks limits and wording. When it reports a problem, fix that and save again. Call done when every segment has a saved campaign.`
+Save each campaign with save_campaign. It checks limits and wording. When it reports a problem, fix that and save again. It also shows how your ${language} text reads in English: when that is not what you meant, save the campaign once more under the same segment name, the new version takes its place. Call done when every segment has a saved campaign.`
 
 export const BACK_TRANSLATE = `You translate WhatsApp messages from an Indian language into plain English, so that a manager who does not read the language can check them. Translate what is really written, also when it is clumsy or wrong. Do not improve it. Keep {name}, {link} and STOP as they are.`
