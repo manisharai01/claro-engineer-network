@@ -10,9 +10,16 @@ export default function RunLog({ info, working }: { info: RunInfo; working: bool
   const p = run.plan
   const cost = byAgent.reduce((n, a) => n + a.cost, 0)
   const shown = steps.filter((s) => (only === 'all' ? true : only === 'problems' ? s.status !== 'ok' : s.agent === only))
-  const numbers: [string, string | number][] = [['Businesses found', counts.found], ['Checked in depth', counts.in_depth], ['Verified', counts.verified], ['Picked for this goal', counts.picked], ['AI cost', usd(cost)], ['Cost per picked lead', counts.picked ? usd(cost / counts.picked) : '–']]
+  // Who watches a goal run sees the new steps at the top. Later the log reads like a story.
+  if (working) shown.reverse()
+  // The list of businesses is made at the end of the search. A 0 before that would look like a result.
+  const searching = working && (run.stage === 'plan' || run.stage === 'scout')
+  const soFar = (n: number) => (searching && !n ? '…' : n)
+  const numbers: [string, string | number][] = [['Businesses found', soFar(counts.found)], ['Checked in depth', soFar(counts.in_depth)], ['Verified', soFar(counts.verified)], ['Picked for this goal', soFar(counts.picked)], ['AI cost', usd(cost)], ['Cost per picked lead', counts.picked ? usd(cost / counts.picked) : '–']]
+  const last = steps.at(-1)
   return (
     <>
+      {working && last && <p className="now-line"><span className="live">Now</span> <strong>{AGENT[last.agent] ?? last.agent}</strong> <span className="muted">{last.action}</span> {last.summary}</p>}
       <dl className="numbers">{numbers.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {p && (
         <section className="card">
@@ -25,7 +32,7 @@ export default function RunLog({ info, working }: { info: RunInfo; working: bool
       )}
       <section className="card">
         <div className="head-line">
-          <h2>Every step{working && <span className="live"> live</span>}</h2>
+          <h2>Every step{working && <span className="live"> live, newest first</span>}</h2>
           <label className="inline">Show <select value={only} onChange={(e) => setOnly(e.target.value)}><option value="all">everything ({steps.length})</option><option value="problems">only problems ({steps.filter((s) => s.status !== 'ok').length})</option>{byAgent.map((a) => <option key={a.agent} value={a.agent}>{AGENT[a.agent] ?? a.agent}</option>)}</select></label>
         </div>
         <ol className="log">
@@ -46,8 +53,8 @@ export default function RunLog({ info, working }: { info: RunInfo; working: bool
       {cost > 0 && (
         <section className="card">
           <h2>What it cost</h2>
-          <table><thead><tr><th>Agent</th><th className="r">AI calls</th><th className="r">Tokens read</th><th className="r">Tokens written</th><th className="r">Cost</th></tr></thead>
-            <tbody>{byAgent.filter((a) => a.calls).map((a) => <tr key={a.agent}><td>{AGENT[a.agent]}</td><td className="r">{a.calls}</td><td className="r">{a.tokens_in.toLocaleString('en-IN')}</td><td className="r">{a.tokens_out.toLocaleString('en-IN')}</td><td className="r">${a.cost.toFixed(4)}</td></tr>)}</tbody></table>
+          <div className="scroll"><table><thead><tr><th>Agent</th><th className="r">AI calls</th><th className="r">Tokens read</th><th className="r">Tokens written</th><th className="r">Cost</th></tr></thead>
+            <tbody>{byAgent.filter((a) => a.calls).map((a) => <tr key={a.agent}><td>{AGENT[a.agent]}</td><td className="r">{a.calls}</td><td className="r">{a.tokens_in.toLocaleString('en-IN')}</td><td className="r">{a.tokens_out.toLocaleString('en-IN')}</td><td className="r">${a.cost.toFixed(4)}</td></tr>)}</tbody></table></div>
         </section>
       )}
     </>

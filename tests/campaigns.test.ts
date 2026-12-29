@@ -90,6 +90,14 @@ describe('approval and the money limits', () => {
   })
 
   it('a text with a false promise can be saved but not approved', async () => {
+  it('writes only real changes into the history', async () => {
+    const id = await draft()
+    const c = await get(id)
+    await edit(ctx(), id, 'Mani', EditForm.parse({ angle: c.angle, offer: [...c.offer].reverse(), places: 12, texts: c.texts }))
+    const last = await db.one<{ detail: { changed: string[] } }>('SELECT detail FROM campaign_log WHERE campaign_id = $1 ORDER BY id DESC LIMIT 1', [id])
+    expect(last!.detail.changed).toEqual([`places: ${c.places} → 12`])
+  })
+
     const id = await draft()
     const texts = { english: { ...base.english, first: base.english.first.replace('Details', 'You will earn ₹50,000 per month. Details') }, regional: base.regional }
     const problems = await edit(ctx(), id, 'Mani', EditForm.parse({ angle: 'Same angle', offer: (await get(id)).offer, places: 20, texts }))

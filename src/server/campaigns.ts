@@ -91,6 +91,9 @@ export const EditForm = z.object({
   }),
 })
 
+/** In a fixed order, so that only a real change counts as one. */
+const offerWords = (offer: OfferLine[]) => describeOffer([...offer].sort((a, b) => a.item.localeCompare(b.item)))
+
 /** Saves a person's changes. An approved campaign becomes a draft again, because what was approved has changed. */
 export async function edit(ctx: Ctx, id: number, who: string, e: z.infer<typeof EditForm>): Promise<string[]> {
   const before = await ctx.db.one<CampaignRow & { state: string }>(`SELECT c.*, r.plan->>'state' AS state FROM campaigns c JOIN runs r ON r.id = c.run_id WHERE c.id = $1`, [id])
@@ -111,7 +114,7 @@ export async function edit(ctx: Ctx, id: number, who: string, e: z.infer<typeof 
          texts = $7::jsonb, back_translation = $8::jsonb WHERE id = $1`,
       [id, e.angle, json(e.offer), e.places, money.costPerEngineer, money.maxSpend, json(e.texts), json(back)])
     const changed = [
-      c.angle !== e.angle && 'angle', json(c.offer) !== json(e.offer) && `offer: ${describeOffer(c.offer)} → ${describeOffer(e.offer)}`,
+      c.angle !== e.angle && 'angle', offerWords(c.offer) !== offerWords(e.offer) && `offer: ${offerWords(c.offer)} → ${offerWords(e.offer)}`,
       c.places !== e.places && `places: ${c.places} → ${e.places}`, json(c.texts.english) !== json(e.texts.english) && 'English text', !sameRegional && `${c.language} text`,
     ].filter(Boolean)
     await note(q, id, who, c.status === 'approved' ? 'edited, needs approval again' : 'edited', { changed })

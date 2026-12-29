@@ -243,6 +243,24 @@ describe('when things go wrong', () => {
     expect((await log()).at(-1)).toMatchObject({ status: 'warn', summary: expect.stringContaining('no new campaign yet') })
   })
 
+  it('a small goal gets one group with one campaign, a tiny one an explanation', async () => {
+    await addLookup(db)
+    const all = { segmentName: 'Local firms', rule: { all: [{ field: 'installs', op: '>=', value: 1 }] } }
+    const find = async (count: number) => {
+      const id = await createRun(db, `Find ${count} solar installers near Hanumakonda`, 'Test')
+      const ai = townAi({ plan: { ...PLAN, count }, campaign: (_, turn) => ({ calls: [turn === 1 ? campaignCall(all) : { name: 'done', input: {} }] }) })
+      await work({ db, ai, net: town() }, id)
+      expect((await run(id)).status).toBe('ready')
+      return { asked: ai.asked.filter((p) => systemOf(p).startsWith('You plan how Claro Energy invites')).map(userOf), names: await db.rows('SELECT name FROM segments WHERE run_id = $1', [id]) }
+    }
+    const five = await find(5)
+    expect(five.asked[0]).toContain('Make one group of all of them')
+    expect(five.names).toEqual([{ name: 'Local firms' }])
+    const two = await find(2)
+    expect(two).toEqual({ asked: [], names: [] })
+    expect((await log()).some((s) => s.summary.startsWith('Only 2 businesses are picked. A campaign needs at least 3.'))).toBe(true)
+  })
+
   it('lets the AI replace its own draft, for example after reading the text back', async () => {
     await addLookup(db)
     const id = await createRun(db, goal, 'Test')
@@ -305,7 +323,6 @@ describe('when things go wrong', () => {
     expect(l!.score).toBeLessThanOrEqual(20)
   })
 
-})
   it('another vendor with the same name on that list does not harm a business', async () => {
     await addLookup(db)
     await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label) VALUES ('pmsg_deactivated', $1, $2, 'h', 'hand', 'TELANGANA|')`,
@@ -317,3 +334,4 @@ describe('when things go wrong', () => {
     expect(l!.result.flags).toContainEqual(expect.objectContaining({ code: 'deactivated_namesake', serious: false }))
   })
 
+})

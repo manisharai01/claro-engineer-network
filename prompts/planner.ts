@@ -12,7 +12,7 @@ Decide these things:
 - searchWords: 1 to 3 single words to look for in a business register, most useful first.
 - sources: which of the sources below to use for this state, in the best order, and what each one adds. A business can only be trusted when at least ${POLICY.score.minSources} sources know it, so use every source that covers the state.
 - reliableMeans: one sentence on what "reliable" means for this goal.
-- assumptions: what you had to assume, each in one short sentence. Leave it empty when nothing was unclear.
+- assumptions: what you had to assume, each in one short sentence. Leave it empty when nothing was unclear. One rule is fixed and not yours to change: a business counts when it is based in these districts or has finished installations there, wherever its office is.
 
 Goals often end with "and get them to join us" or "and invite them". That is normal: another agent writes the invitations later, and a manager approves them. Plan the search and set ok to true.
 

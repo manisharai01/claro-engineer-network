@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, post } from '../api.ts'
 import type { Lead } from '../types.ts'
 import { Button, day, Loading, Notice, Out, Pill, place, useLoad } from '../ui.tsx'
+import { WhatHelps } from '../WhatHelps.tsx'
 
 const VERDICT = { verified: ['good', 'Verified'], needs_review: ['warn', 'Needs review'], not_enough_evidence: ['grey', 'Not enough evidence'] } as const
 const MATCH: Record<string, string> = { first: 'first record', phone: 'same phone', email: 'same email', name: 'same name', ai: 'tied by the AI' }
@@ -9,6 +10,7 @@ const METHOD = { auto: 'read by the program', hand: 'looked up by hand', archive
 
 function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: () => Promise<void> }) {
   const [note, setNote] = useState(l.review_note ?? '')
+  const ownSite = l.findings?.website?.status === 'belongs'
   const review = (review: 'accepted' | 'rejected' | null) => async () => { await post(`/runs/${runId}/leads/${l.id}/review`, { review, note }); await done() }
   return (
     <div className="lead-details">
@@ -29,7 +31,7 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
           <h3>Evidence</h3>
           <ul className="evidence">{l.evidence.map((e) => (
             <li key={e.id}>
-              <Out href={e.url}>{e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {MATCH[e.matchedBy] ?? e.matchedBy}</span>
+              <span className="muted small">#{e.id}</span> <Out href={e.url}>{e.kind === 'website' && !ownSite ? 'Website found' : e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {e.kind === 'website' && !ownSite ? 'may not be theirs, so it does not count' : MATCH[e.matchedBy] ?? e.matchedBy}</span>
               <blockquote>{e.quote}</blockquote>
               {e.snapshotId && <a className="small" href={`/api/snapshots/${e.snapshotId}`} target="_blank" rel="noreferrer">our saved copy</a>}
             </li>
@@ -48,9 +50,9 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
   )
 }
 
-export default function Leads({ id, changed }: { id: number; changed: () => Promise<void> }) {
+export default function Leads({ id, finished, changed }: { id: number; finished: boolean; changed: () => Promise<void> }) {
   const { data, error, reload } = useLoad<{ leads: Lead[] }>(() => api(`/runs/${id}/leads`), [id])
-  const [show, setShow] = useState<'picked' | 'verified' | 'needs_review' | 'not_enough_evidence' | 'all'>('picked')
+  const [pick, setShow] = useState<'picked' | 'verified' | 'needs_review' | 'not_enough_evidence' | 'all' | null>(null)
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<number | null>(null)
   const [decided, setDecided] = useState(false)
@@ -58,11 +60,14 @@ export default function Leads({ id, changed }: { id: number; changed: () => Prom
   const all = data.leads
   if (!all.length) return <p className="muted">No businesses yet. They appear here when the search is finished.</p>
   const n = (f: (l: Lead) => boolean) => all.filter(f).length
+  // Starts with the list that has something in it
+  const show = pick ?? (all.some((l) => l.chosen) ? 'picked' : all.some((l) => l.verdict === 'needs_review') ? 'needs_review' : 'all')
   const filters = [['picked', 'Picked', n((l) => l.chosen)], ['verified', 'Verified', n((l) => l.verdict === 'verified')], ['needs_review', 'Needs review', n((l) => l.verdict === 'needs_review')], ['not_enough_evidence', 'Not enough evidence', n((l) => l.verdict === 'not_enough_evidence')], ['all', 'All', all.length]] as const
   const shown = all.filter((l) => (show === 'all' || (show === 'picked' ? l.chosen : l.verdict === show)) && l.name.toLowerCase().includes(find.toLowerCase()))
   return (
     <>
       <p className="muted">The score is worked out by fixed rules from the evidence. The AI collects facts and gives no points.</p>
+      {finished && <WhatHelps id={id} picked={n((l) => l.chosen)} undecided={n((l) => l.verdict === 'needs_review' && !l.review)} />}
       <div className="filters">
         <div className="chips" role="group" aria-label="Show">{filters.map(([k, label, count]) => <button key={k} type="button" className="chip" aria-pressed={show === k} onClick={() => setShow(k)}>{label} {count}</button>)}</div>
         <label className="inline"><span className="hidden">Search by name</span><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search by name" /></label>

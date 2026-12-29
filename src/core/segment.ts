@@ -56,17 +56,22 @@ export function assignSegments<T extends { rule: SegmentRule }>(segments: T[], l
   })
 }
 
-const WORDS: Record<RuleField, string> = {
-  score: 'trust score', verdict: 'verdict', installs: 'installations here', rating: 'rating', ratingCount: 'number of ratings',
-  sources: 'sources', hasWebsite: 'with a website', stateListed: 'on the state list', localAddress: 'with a local address', company: 'Pvt Ltd or LLP in the name',
+const HOW = { '>=': 'at least', '<=': 'at most', '>': 'more than', '<': 'fewer than', '==': 'exactly' } as const
+const COUNTED: Partial<Record<RuleField, string>> = { installs: 'installations here', ratingCount: 'ratings', sources: 'sources' }
+const WORDS: Partial<Record<RuleField, string>> = {
+  score: 'trust score', rating: 'rating', hasWebsite: 'with a website', stateListed: 'on the state list', localAddress: 'with a local address', company: 'Pvt Ltd or LLP in the name',
 }
 /** The other side of a yes-or-no field. It says what we did not find, not what a firm does not have. */
 const WITHOUT: Partial<Record<RuleField, string>> = {
   hasWebsite: 'no website found', stateListed: 'not found on the state list', localAddress: 'no local address found', company: 'no Pvt Ltd or LLP in the name',
 }
 
+/** For the manager: "at least 100 installations here, and with a local address". */
 export function ruleInWords(rule: SegmentRule): string {
-  return rule.all
-    .map((t) => (typeof t.value === 'boolean' ? (t.value ? WORDS[t.field] : WITHOUT[t.field]) ?? t.field : `${WORDS[t.field] ?? t.field} ${t.op} ${t.value}`))
-    .join(' and ')
+  return rule.all.map(({ field, op, value }) => {
+    if (typeof value === 'boolean') return (value ? WORDS[field] : WITHOUT[field]) ?? field
+    if (typeof value === 'string') return value.replaceAll('_', ' ')
+    if (COUNTED[field]) return `${HOW[op]} ${value} ${COUNTED[field]}`
+    return `${WORDS[field] ?? field} of ${HOW[op].replace('fewer', 'less')} ${value}`
+  }).join(', and ')
 }

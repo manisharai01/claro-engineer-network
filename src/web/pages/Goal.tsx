@@ -49,8 +49,8 @@ export default function Goal({ id, tab }: { id: number; tab: string }) {
         </Notice>
       )}
       <nav className="tabs" aria-label="Goal">{TABS.map(([k, label]) => <Link key={k} to={`/goals/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}</Link>)}</nav>
-      {tab === 'leads' ? <Leads id={id} key={version} changed={reload} />
-        : tab === 'campaigns' ? <Campaigns id={id} key={version} working={working} started={reload} />
+      {tab === 'leads' ? <Leads id={id} key={version} finished={!working} changed={reload} />
+        : tab === 'campaigns' ? <Campaigns id={id} key={version} working={working} started={reload} picked={data.counts.picked} />
           : tab === 'checks' ? <Checks id={id} key={version} />
             : <RunLog info={data} working={working} />}
     </>

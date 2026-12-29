@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { offerCost } from '../../core/limits.ts'
 import { POLICY, type OfferItemKey } from '../../shared/policy.ts'
 import type { Messages, OfferLine } from '../../shared/types.ts'
 import { api, post } from '../api.ts'
 import type { Campaign, CampaignPage, Insight, Tester } from '../types.ts'
 import { Button, day, Loading, Notice, Pill, rs, useLoad } from '../ui.tsx'
+import { WhatHelps } from '../WhatHelps.tsx'
 
 const ITEMS = Object.entries(POLICY.offerItems) as [OfferItemKey, (typeof POLICY.offerItems)[OfferItemKey]][]
 const REASON: Record<string, string> = { offer: 'the offer does not suit them', trust: 'they do not trust the message', time: 'no time now', other_company: 'works with another company', page: 'the page was hard to use', other: 'another reason', left: 'joined and left again' }
@@ -166,13 +167,16 @@ const LOG_WORDS = (d: unknown) => { const x = d as { reason?: string; changed?: 
 
 function Card({ c, version, reload, versions }: { c: Campaign; version: number; reload: () => Promise<void>; versions: Campaign[] }) {
   const [editing, setEditing] = useState(false)
+  const card = useRef<HTMLElement>(null)
+  // The form is much longer than the card, so the page would stay at its end
+  const edit = (on: boolean) => { setEditing(on); requestAnimationFrame(() => card.current?.scrollIntoView()) }
   const [reason, setReason] = useState('')
   const status = c.status === 'approved' ? <Pill tone="good">Approved by {c.decided_by}</Pill> : c.status === 'rejected' ? <Pill tone="grey">Closed</Pill> : <Pill tone="warn">Draft, needs your approval</Pill>
   return (
-    <article className={`campaign ${c.status}`}>
+    <article ref={card} className={`campaign ${c.status}`}>
       <div className="head-line"><h3>{versions.length > 1 ? `Version ${version}: ` : ''}{c.angle}</h3>{status}</div>
       {c.status === 'rejected' && c.reject_reason && <p className="muted">{c.reject_reason}</p>}
-      {editing ? <Edit c={c} cancel={() => setEditing(false)} done={async () => { setEditing(false); await reload() }} /> : <>
+      {editing ? <Edit c={c} cancel={() => edit(false)} done={async () => { await reload(); edit(false) }} /> : <>
         <div className="offer">
           <ul>{c.offer.map((o) => { const v = POLICY.offerItems[o.item]; return <li key={o.item}><strong>{v.label}{o.qty > 1 ? ` × ${o.qty}` : ''}</strong> <span className="muted">{v.what}. {rs(v.unitCost * o.qty)}</span></li> })}</ul>
           <p>{rs(c.cost_per_engineer)} per engineer × {c.places} places = at most <strong>{rs(c.max_spend)}</strong>. Joined: {c.joined}.</p>
@@ -183,7 +187,7 @@ function Card({ c, version, reload, versions }: { c: Campaign; version: number; 
         {c.status !== 'rejected' && (
           <div className="decide">
             {c.status === 'draft' && <Button kind="main" disabled={!!c.problems.length} run={async () => { await post(`/campaigns/${c.id}/approve`); await reload() }}>Approve{c.parent_id ? ' and replace the old version' : ''}</Button>}
-            {!c.joined && <Button run={() => setEditing(true)}>Edit</Button>}
+            {!c.joined && <Button run={() => edit(true)}>Edit</Button>}
             <label className="grow"><span className="hidden">Reason</span><input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={c.status === 'draft' ? 'Reason for rejecting (optional)' : 'Reason for stopping (optional)'} /></label>
             <Button kind="danger" confirm={c.status === 'approved' ? 'Stop this campaign? The join links close at once.' : undefined} run={async () => { await post(`/campaigns/${c.id}/reject`, { reason }); await reload() }}>{c.status === 'draft' ? 'Reject' : 'Stop campaign'}</Button>
           </div>
@@ -195,13 +199,13 @@ function Card({ c, version, reload, versions }: { c: Campaign; version: number; 
   )
 }
 
-export default function Campaigns({ id, working, started }: { id: number; working: boolean; started: () => Promise<void> }) {
+export default function Campaigns({ id, working, started, picked }: { id: number; working: boolean; started: () => Promise<void>; picked: number }) {
   const { data, error, reload } = useLoad<CampaignPage>(() => api(`/runs/${id}/campaigns`), [id])
   if (!data) return <Loading error={error} />
   // The label at the top of the page depends on the open drafts, so both are read again
   const refresh = async () => { await Promise.all([reload(), started()]) }
-  const again = <Button confirm={data.campaigns.length ? 'Write the drafts again? Approved campaigns stay as they are, other drafts are replaced.' : undefined} disabled={working} run={async () => { await post(`/runs/${id}/campaigns`); await started() }}>Write the campaigns again</Button>
-  if (!data.campaigns.length) return <><p className="muted">{working ? 'The AI has not reached this step yet.' : 'There is no campaign for this goal yet.'}</p>{!working && again}</>
+  const again = <Button confirm={data.campaigns.length ? 'Write the drafts again? Approved campaigns stay as they are, other drafts are replaced.' : undefined} disabled={working} run={async () => { await post(`/runs/${id}/campaigns`); await refresh() }}>Write the campaigns again</Button>
+  if (!data.campaigns.length) return working ? <p className="muted">The AI has not reached this step yet.</p> : <><p>There is no campaign for this goal yet.</p><WhatHelps id={id} picked={picked} />{again}</>
   return (
     <>
       {data.money && <Money page={data} />}
@@ -212,7 +216,7 @@ export default function Campaigns({ id, working, started }: { id: number; workin
           <section className="card" key={s.id}>
             <h2>{s.name}</h2>
             <p>{s.reason}</p>
-            <details><summary>{s.businesses.length} businesses, picked by the rule: {s.rule}</summary><ul className="columns">{s.businesses.map((b) => <li key={b.id}>{b.name} <span className="muted small">{b.installs} installations, {b.score} points</span></li>)}</ul></details>
+            {!s.businesses.length ? <Notice tone="warn">No picked business fits this group any more. Its rule was: {s.rule}. You can have the campaigns written again for the new list.</Notice> : <details><summary>{s.businesses.length} {s.businesses.length === 1 ? 'business' : 'businesses'}, picked by the rule: {s.rule}</summary><ul className="columns">{s.businesses.map((b) => <li key={b.id}>{b.name} <span className="muted small">{b.installs} installations, {b.score} points</span></li>)}</ul></details>}
             {[...versions].reverse().map((c) => <Card key={`${c.id}${c.status}`} c={c} version={versions.indexOf(c) + 1} versions={versions} reload={refresh} />)}
           </section>
         )

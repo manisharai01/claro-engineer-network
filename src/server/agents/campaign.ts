@@ -115,10 +115,12 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
   const kept = (await groupsOf(ctx.db, runId, picked)).filter((g) => g.offer)
   const invited = new Set(assignSegments(kept, picked).flatMap((g) => g.members.map((m) => m.id)))
   const leads = picked.filter((l) => !invited.has(l.id))
-  const least = Math.max(1, C.minSegments - kept.length)
-  const most = Math.max(least, C.maxSegments - kept.length)
-  if (leads.length < C.minSegmentSize * least) {
-    await logStep(ctx.db, runId, { agent: 'campaign', action: 'finishes', status: 'warn', summary: `Only ${leads.length} businesses are picked${kept.length ? ' and have no approved campaign yet' : ''}. That is too few for ${least === 1 ? 'a new group' : `${least} groups`}. Accept more businesses on the Leads page, then run this part again.` })
+  // A small goal, for example "find 5", has room for one group only. One campaign is better than none.
+  const room = Math.floor(leads.length / C.minSegmentSize)
+  const least = Math.max(1, Math.min(C.minSegments - kept.length, room))
+  const most = Math.max(least, Math.min(C.maxSegments - kept.length, room))
+  if (!room) {
+    await logStep(ctx.db, runId, { agent: 'campaign', action: 'finishes', status: 'warn', summary: `Only ${leads.length} businesses are picked${kept.length ? ' and have no approved campaign yet' : ''}. A campaign needs at least ${C.minSegmentSize}. Accept more businesses on the Leads page, then run this part again.` })
     return 0
   }
   const lang = langCode(plan.state)
@@ -206,7 +208,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
     agent: 'campaign', action: 'decides', tier: 'smart', effort: 'medium', maxTokens: 12_000, maxTurns: C.maxAgentTurns, doneTool: 'done',
     system: campaignPrompt(plan.language), tools,
     user: `Area: ${listOf(plan.districts)}, ${plan.state}
-All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
+${room === 1 ? `Only ${leads.length} businesses are picked. Make one group of all of them, with one campaign.\n` : ''}All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
 Each one:
 ${leads.map((l) => `${l.name}: installs ${l.installs}, rating ${l.rating || 'none'}, ratingCount ${l.ratingCount}, score ${l.score}, sources ${l.sources}, stateListed ${l.stateListed}, localAddress ${l.localAddress}, hasWebsite ${l.hasWebsite}, company ${l.company}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}${kept.length ? `\n\nThe manager already approved ${kept.map((g) => `"${g.name}" (${describeOffer(g.offer!)})`).join(' and ')}. These stay, and their businesses are not in the list above. Make ${least === most ? least : `${least} or ${most}`} new from the list, each with another offer.` : ''}`,
   })
