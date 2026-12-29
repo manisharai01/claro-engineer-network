@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { parseDeactivated, parsePortalList, textOfFile } from '../../core/portal.ts'
 import { api, post } from '../api.ts'
 import type { LookupPage } from '../types.ts'
-import { Button, day, Loading, Notice, Out, place, useLoad } from '../ui.tsx'
+import { Button, day, Link, Loading, Notice, Out, place, useLoad } from '../ui.tsx'
 
 const read = (f: File, how: 'text' | 'base64') => new Promise<string>((ok, no) => {
   const r = new FileReader()
@@ -58,7 +58,7 @@ export default function Lookups() {
         {said && <Notice tone={said.good ? 'good' : 'bad'}>{said.text}</Notice>}
       </section>
       <h2>Saved</h2>
-      {!data.saved.length ? <p className="muted">Nothing yet.</p> : <ul className="rows">{data.saved.map((x) => { const [st, d] = x.label.split('|'); return <li key={x.id} className="row"><span className="grow"><strong>{data.sources.find((y) => y.key === x.source_key)?.name}</strong><small className="muted">{[d && place(d), place(st!)].filter(Boolean).join(', ')} · {x.added_by} · {day(x.fetched_at)}</small></span><a href={`/api/snapshots/${x.id}`} target="_blank" rel="noreferrer">Show</a></li> })}</ul>}
+      {!data.saved.length ? <p className="muted">Nothing yet.</p> : <ul className="rows">{data.saved.map((x) => { const [st, d] = x.label.split('|'); return <li key={x.id} className="row"><span className="grow"><strong>{data.sources.find((y) => y.key === x.source_key)?.name}</strong><small className="muted">{[d && place(d), place(st!)].filter(Boolean).join(', ')} · {x.added_by} · {day(x.fetched_at)}</small></span><Link to={`/saved/${x.id}`}>Show</Link></li> })}</ul>}
     </>
   )
 }

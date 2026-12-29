@@ -31,9 +31,9 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
           <h3>Evidence</h3>
           <ul className="evidence">{l.evidence.map((e) => (
             <li key={e.id}>
-              <span className="muted small">#{e.id}</span> <Out href={e.url}>{e.kind === 'website' && !ownSite ? 'Website found' : e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {e.kind === 'website' && !ownSite ? 'may not be theirs, so it does not count' : MATCH[e.matchedBy] ?? e.matchedBy}</span>
+              <span className="muted small">#{e.id}</span> <Out href={e.url}>{e.kind === 'website' && !ownSite ? 'Website found' : e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {e.kind === 'website' && !ownSite ? (l.findings?.website?.unreadable ? 'our program sees only its title, so it does not count yet' : 'may not be theirs, so it does not count') : MATCH[e.matchedBy] ?? e.matchedBy}</span>
               <blockquote>{e.quote}</blockquote>
-              {e.snapshotId && <a className="small" href={`/api/snapshots/${e.snapshotId}`} target="_blank" rel="noreferrer">our saved copy</a>}
+              {e.snapshotId && <a className="small" href={`/saved/${e.snapshotId}${e.kind === 'website' ? '' : `?name=${encodeURIComponent(e.name)}`}`} target="_blank" rel="noreferrer">our saved copy</a>}
             </li>
           ))}</ul>
           <p className="small muted">{[l.phones.length && `Phone ${l.phones.join(', ')}`, l.emails.length && `email ${l.emails.join(', ')}`].filter(Boolean).join(' · ') || 'No phone or email in any source.'}</p>

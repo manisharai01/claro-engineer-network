@@ -5,7 +5,7 @@ import { checkOffer } from '../core/limits.ts'
 import { ruleInWords } from '../core/segment.ts'
 import { DISTRICTS } from '../shared/districts.ts'
 import { POLICY } from '../shared/policy.ts'
-import type { AnalystFindings, ScoreResult } from '../shared/types.ts'
+import { placeName, type AnalystFindings, type ScoreResult } from '../shared/types.ts'
 import { groupsOf, langCode, plannedSpend, textProblems } from './agents/campaign.ts'
 import { isProof, resultsOf, type Results, type Suggestion } from './agents/learner.ts'
 import { COOKIE, login, makeSession, readSession, SESSION_DAYS, type User } from './auth.ts'
@@ -16,9 +16,10 @@ import { maskEmail, maskPhone, maskText } from './mask.ts'
 import * as P from './people.ts'
 import { deleteEverything, retention, setReviewDate } from './retention.ts'
 import { createJob, createRun, redoCampaigns, type RunRow } from './runs.ts'
+import { readable } from './saved.ts'
 import { SOURCES, sourceByKey, STATES } from './sources.ts'
-import { chooseLeads, leadFacts } from './store.ts'
-import { sha, textOf } from './tools/fetch.ts'
+import { chooseLeads, leadFacts, ofThisGoal } from './store.ts'
+import { hostOf, sha, textOf } from './tools/fetch.ts'
 import { parseDeactivated, parsePortalList } from '../core/portal.ts'
 import { lookupLabel } from './agents/scout.ts'
 
@@ -169,7 +170,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     return c.json({
       leads: leads.map((l) => ({
         ...l, phones: l.phones.map(maskPhone), emails: l.emails.map(maskEmail),
-        evidence: evidence.filter((e) => e.business_id === l.id).map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(e.data.quote), snapshotId: e.snapshot_id })),
+        evidence: ofThisGoal(evidence.filter((e) => e.business_id === l.id), l.findings).map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(e.data.quote), snapshotId: e.snapshot_id })),
       })),
     })
   })
@@ -187,6 +188,17 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     const s = await db.one<{ url: string; content: string; method: string; fetched_at: Date }>('SELECT url, content, method, fetched_at FROM snapshots WHERE id = $1', [num(c)])
     if (!s) throw new C.UserError('Not found.', 404)
     return c.text(`Saved copy of ${s.url}\nTaken on ${new Date(s.fetched_at).toISOString().slice(0, 16).replace('T', ' ')} UTC (${s.method === 'hand' ? 'copied by a person' : s.method === 'archive' ? 'from the Internet Archive' : 'read by the program'})\n\n${s.content.slice(0, 400_000)}`)
+  })
+
+  /** The same copy as a page: lists as tables, a website as its words. */
+  app.get('/snapshots/:id/view', async (c) => {
+    const s = await db.one<{ id: number; source_key: string; url: string; content: string; method: string; label: string | null; added_by: string | null; fetched_at: Date }>('SELECT id, source_key, url, content, method, label, added_by, fetched_at FROM snapshots WHERE id = $1', [num(c)])
+    if (!s) throw new C.UserError('This saved copy does not exist.', 404)
+    const [state, district] = (s.label ?? '').split('|')
+    return c.json({
+      id: s.id, source: sourceByKey(s.source_key)?.name ?? `Website ${hostOf(s.url)}`, place: [district, state].filter((x) => !!x).map((x) => placeName(x!)).join(', '),
+      url: s.url, method: s.method, by: s.added_by, at: s.fetched_at, blocks: readable(s),
+    })
   })
 
   // Campaigns

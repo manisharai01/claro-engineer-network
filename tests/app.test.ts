@@ -38,7 +38,7 @@ const loginAs = async (password: string, login = password === env.ADMIN_PASSWORD
 
 describe('login', () => {
   it('nothing of the team can be read without a login', async () => {
-    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/policy', '/people']) expect((await call(p)).status, p).toBe(401)
+    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/snapshots/1/view', '/policy', '/people']) expect((await call(p)).status, p).toBe(401)
     for (const p of ['/runs', '/campaigns/1/approve', '/campaigns/1/reject', '/campaigns/1/testers', '/lookups', '/data/delete', '/checks/1', '/people', '/people/1/password', '/people/1/remove', '/me/name', '/me/password']) expect((await call(p, { body: {} })).status, p).toBe(401)
   })
   it('a changed cookie is refused', async () => {
@@ -154,6 +154,10 @@ describe('lookups', () => {
     const saved = (await call('/lookups', { cookie })).json.saved[0]
     expect(saved).toMatchObject({ source_key: 'tgnpdcl_2020', label: 'TELANGANA|', added_by: 'Mani' })
     expect((await call(`/snapshots/${saved.id}`, { cookie })).text).toContain('Hillpeak Energies')
+    const view = await call(`/snapshots/${saved.id}/view`, { cookie })
+    expect(view.json).toMatchObject({ source: 'TGNPDCL empanelled vendors 2020-21', place: 'Telangana', method: 'hand', by: 'Mani', blocks: [{ title: 'Page 1' }, { text: expect.stringContaining('Hillpeak Energies') }] })
+    expect(view.text).not.toContain('9000000001')
+    expect((await call('/snapshots/9999/view', { cookie })).status).toBe(404)
     expect((await send({ file: Buffer.from('<html>').toString('base64') })).json.error).toContain('PDF')
     expect((await send({ file: pdf([]) })).json.error).toContain('no readable text')
     expect((await send({ file, state: 'MAHARASHTRA' })).json.error).toContain('another state')
@@ -244,6 +248,7 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
 
 describe('small things that must not go wrong', () => {
   it('shortens phones and emails in quotes', () => {
+    expect(maskText('sales.team@hillpeak.inservice.team@hillpeak.in')).toBe('sa••@hi••@hillpeak.in')
     expect(maskText('Call 90000 00011 or +91 9000000012, info@lake.in, boss[at]lake[dot]in')).toBe('Call 90••••••11 or 90••••••12, in••@lake.in, bo••[at]lake[dot]in')
     expect(maskText('Hanumakonda 506001, 237 installations, 1-2-345')).toBe('Hanumakonda 506001, 237 installations, 1-2-345')
   })

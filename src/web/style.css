@@ -121,6 +121,12 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
 th { font-size: .85rem; color: var(--soft); }
 .r { text-align: right; }
+/* A saved copy: lines inside a cell stay as they are, and on a phone the table moves sideways instead of getting too narrow */
+.copy td { white-space: pre-line; vertical-align: top; min-width: 5.5rem; }
+.copy td:first-child { min-width: 2rem; }
+.copy thead + tbody td:first-child { min-width: 11rem; font-weight: 600; }
+.copy .hit td { background: var(--warn-bg); }
+.find { max-width: 24rem; }
 .sum td { font-weight: 650; border: 0; }
 
 .filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; margin-bottom: .6rem; }

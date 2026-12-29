@@ -6,6 +6,7 @@ import Goal from './pages/Goal.tsx'
 import Goals from './pages/Goals.tsx'
 import Lookups from './pages/Lookups.tsx'
 import People from './pages/People.tsx'
+import Saved from './pages/Saved.tsx'
 import type { Me } from './types.ts'
 import { go, Link, Loading, Notice, useLoad, usePath } from './ui.tsx'
 
@@ -47,7 +48,7 @@ export default function Team() {
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="26" height="26" />Engineer Network</Link>
         <nav aria-label="Main">
           <Link to="/" aria-current={!first || first === 'goals' ? 'page' : undefined}>Goals</Link>
-          <Link to="/lookups" aria-current={first === 'lookups' ? 'page' : undefined}>Lookups</Link>
+          <Link to="/lookups" aria-current={first === 'lookups' || first === 'saved' ? 'page' : undefined}>Lookups</Link>
           <Link to="/data" aria-current={first === 'data' ? 'page' : undefined}>Data</Link>
           {me.data.role === 'admin' && <Link to="/people" aria-current={first === 'people' ? 'page' : undefined}>People</Link>}
         </nav>
@@ -57,7 +58,7 @@ export default function Team() {
         {me.data.ai === 'missing' && <Notice tone="warn">No AI is connected yet, so a new goal cannot start. The README explains how to connect one.</Notice>}
         {me.data.ai === 'local' && <Notice tone="info">This copy runs on a small local test model ({me.data.models.fast}). Its results are only good for trying the screens.</Notice>}
         {first === 'goals' && second ? <Goal id={Number(second)} tab={third ?? 'log'} key={second} />
-          : first === 'lookups' ? <Lookups />
+          : first === 'lookups' ? <Lookups /> : first === 'saved' && second ? <Saved id={second} key={second} />
             : first === 'data' ? <Data admin={me.data.role === 'admin'} />
               : first === 'people' && me.data.role === 'admin' ? <People me={me.data} />
                 : first === 'account' ? <Account me={me.data} changed={me.reload} />
