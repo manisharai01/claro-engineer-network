@@ -67,7 +67,7 @@ describe('login', () => {
 describe('accounts', () => {
   it('makes the first two from the environment, once, and saves no password', async () => {
     await db.rows('DELETE FROM users')
-    expect((await call('/login', { body: { login: ' Admin ', password: 'admin-test' } })).json).toMatchObject({ login: 'admin', name: 'Admin', role: 'admin' })
+    expect((await call('/login', { body: { login: ' Admin ', password: 'admin-test' } })).json).toMatchObject({ login: 'admin', name: 'Claro Admin', role: 'admin' })
     const saved = await db.rows<{ login: string; role: string; password_hash: string }>('SELECT * FROM users ORDER BY login')
     expect(saved.map((u) => [u.login, u.role])).toEqual([['admin', 'admin'], ['reviewer', 'reviewer']])
     expect(JSON.stringify(saved)).not.toMatch(/admin-test|review-test/)
@@ -100,7 +100,8 @@ describe('accounts', () => {
     await call('/lookups', { cookie: hana, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText(), day: '2026-12-20' } })
     expect((await call('/lookups', { cookie: hana })).json.saved[0].added_by).toBe('Hana Rao')
     expect((await add('hana', 'Hana Das')).json.error).toContain('taken')
-    expect((await add('hana2', 'hana  rao')).json.error).toContain('Somebody else')
+    expect((await add('hana2', 'hana  rao')).json.error).toContain('taken')
+    expect(await loginAs(password, ' HANA  rao')).toBeTruthy() // the full name works at the login too
     expect((await add('two words', 'Two Words')).status).toBe(400)
     expect((await call('/people', { cookie: admin })).text).not.toContain('scrypt')
   })
@@ -120,7 +121,7 @@ describe('accounts', () => {
     const laptop = await loginAs('review-test')
     const change = (old: string, password: string) => call('/me/password', { cookie: laptop, body: { old, password } })
     expect((await change('wrong', 'a much longer one')).json.error).toContain('old password')
-    expect((await change('review-test', 'short')).json.error).toContain('12 characters')
+    expect((await change('review-test', 'short')).json.error).toContain('10 characters')
     const now = (await change('review-test', 'a much longer one')).cookie!
     expect((await call('/me', { cookie: now })).status).toBe(200)
     expect((await call('/me', { cookie: phone })).status).toBe(401)
@@ -186,8 +187,8 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
   it('works through the same calls the screens make', async () => {
     const cookie = await loginAs('review-test')
     expect((await call('/lookups', { cookie, body: { source: 'pmsuryaghar', state: 'TELANGANA', district: 'HANUMAKONDA', text: portalText(), day: '2026-12-20' } })).json).toEqual({ read: 10, unit: 'vendors' })
-    const { id } = (await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda and get them to join us.' } })).json
     expect((await call('/runs', { cookie })).json.listsFor).toEqual(['HANUMAKONDA'])
+    const { id } = (await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda and get them to join us.' } })).json
     expect((await call('/runs', { cookie, body: { goal: 'Another goal at the same time please' } })).status).toBe(409)
     await busy
     expect((await call(`/runs/${id}`, { cookie })).json).toMatchObject({ run: { status: 'ready', stage: 'done' }, counts: { picked: 8 } })

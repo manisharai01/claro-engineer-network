@@ -33,9 +33,9 @@ export default function Account({ me, changed }: { me: Me; changed: () => Promis
         <div className="decide">
           <label>Old password<input type="password" value={old} onChange={(e) => setOld(e.target.value)} autoComplete="current-password" /></label>
           <label>New password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></label>
-          <Button run={savePassword} disabled={!old || password.length < 12}>Change the password</Button>
+          <Button run={savePassword} disabled={!old || password.length < 10}>Change the password</Button>
         </div>
-        <p className="muted small">At least 12 characters.</p>
+        <p className="muted small">At least 10 characters.</p>
       </section>
     </>
   )

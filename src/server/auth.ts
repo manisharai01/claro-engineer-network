@@ -80,7 +80,7 @@ const NOBODY = ['scrypt', COST.N, COST.r, COST.p, randomBytes(16).toString('base
 async function firstAccounts(db: Db, env: EnvVars): Promise<boolean> {
   if (await db.one(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`)) return true
   if (!env.ADMIN_PASSWORD) return false
-  const first = [['admin', 'Admin', env.ADMIN_PASSWORD], ['reviewer', 'Reviewer', env.REVIEWER_PASSWORD]] as const
+  const first = [['admin', 'Claro Admin', env.ADMIN_PASSWORD], ['reviewer', 'Claro Reviewer', env.REVIEWER_PASSWORD]] as const
   const rows = await Promise.all(first.flatMap(([role, name, password]) => (password ? [hashPassword(password).then((hash) => [role, name, hash])] : [])))
   await db.tx(async (q) => {
     for (const r of rows) await q.rows(`INSERT INTO users (login, role, name, password_hash, added_by) VALUES ($1, $1, $2, $3, 'the setup') ON CONFLICT (login) DO NOTHING`, r)
@@ -94,7 +94,9 @@ export async function login(db: Db, env: EnvVars, from: string, name: string, pa
   const tries = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM login_attempts WHERE who = $1 AND at > now() - interval '15 minutes'`, [from])
   if (tries!.n >= MAX_WRONG) return { ok: false, status: 429, error: 'Too many wrong tries. Please wait 15 minutes.' }
   if (!(await firstAccounts(db, env))) return { ok: false, status: 503, error: 'No passwords are set up yet.' }
-  const found = await db.one<User & { password_hash: string }>('SELECT id, login, name, role, password_hash FROM users WHERE login = $1', [name.trim().toLowerCase()])
+  // The full name works too, people remember it better than the login name
+  const found = await db.one<User & { password_hash: string }>(
+    'SELECT id, login, name, role, password_hash FROM users WHERE lower($1) IN (login, lower(name)) ORDER BY login = lower($1) DESC LIMIT 1', [name.trim().replace(/\s+/g, ' ')])
   // Unknown names get the same answer too, so nobody can find out which ones exist
   const fits = await passwordFits(password, found?.password_hash ?? NOBODY)
   if (!found || !fits) {
