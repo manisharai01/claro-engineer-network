@@ -6,10 +6,10 @@
 <p class="by">Manisha Rai · December 2026 · Engineer Network, assignment for Claro Energy</p>
 
 <h2>The run</h2>
-<p>Goal: "Find 20 reliable solar installers near Warangal and get them to join us." The system found 147 businesses in Warangal and Hanumakonda, checked 25 in depth and marked 15 as verified. 15 need a person and 117 have not enough evidence. With a stricter rule that I added after this run, one of the 15 would need a person too.</p>
+<p>Goal: "Find 20 reliable solar installers near Warangal and get them to join us." The system found 147 businesses in Warangal and Hanumakonda, checked 25 in depth and marked 15 as verified. 15 need a person and 117 have not enough evidence (goal 2 in the app). After my fixes I ran it again (goal 3): same 147 firms, 18 verified.</p>
 
 <h2>How often was the AI right?</h2>
-<p><strong>28 of 37 answers were right (76%).</strong> The app takes every n-th answer from the whole list, so nobody could pick the easy ones. My coding tool, Claude Code, opened the original source of each one (PDFs, register, websites) and compared. An answer that is only partly right counts as wrong.</p>
+<p><strong>28 of 37 answers were right (76%).</strong> The app takes every n-th answer from the whole list, so nobody picks the easy ones. My coding tool, Claude Code, compared each with its original source. Partly right counts as wrong.</p>
 <table>
 <tr><th>What the AI did</th><th>Checked</th><th>Right</th><th>Wrong</th><th>Unclear</th></tr>
 <tr><td>Record read from a page (name, phone, email, address)</td><td>14</td><td>12</td><td>2</td><td>0</td></tr>
@@ -19,22 +19,22 @@
 <tr><td>Summary of a firm</td><td>8</td><td>5</td><td>3</td><td>0</td></tr>
 <tr><td><strong>Together</strong></td><td><strong>37</strong></td><td><strong>28</strong></td><td><strong>8</strong></td><td><strong>1</strong></td></tr>
 </table>
-<p>All 9 rows from the PDF lists were right. The 8 mistakes: 4 times my program saw less of a website than a visitor does. 2 times the firm's own website showed another address, and the answer did not say so. Once a second office was missed. Once the AI wrote that a web search found nothing, but no search was left. After this I made the instructions clearer, but I have not measured it again yet.</p>
+<p>All 9 rows from the PDF lists were right. The 8 mistakes: 4 times my program saw less of a website than a visitor does. 2 times the firm's own website showed another address, and the answer did not say so. Once a second office was missed. Once the AI wrote that a web search found nothing, but no search was left. Then I made the instructions clearer. The second run is not compared yet.</p>
 
 <h2>The worst mistake</h2>
-<p>In this run the AI wrote about the firm with the best score that its website shows no phone, no email and no address. The website shows all three, and the email and the address are the same as in the official lists. The site is built with JavaScript, so my program got an almost empty page, and "I cannot see it" became "it is not there". This is the worst kind of mistake, because it is a wrong statement about a real firm. Now the program notices such a site and asks a person to open it.</p>
+<p>In this run the AI wrote about the firm with the best score that its website shows no phone, no email and no address. The website shows all three, and the email and the address are the same as in the official lists. The site needs JavaScript, so my program got an almost empty page, and "I cannot see it" became "it is not there". This is the worst kind of mistake, because it is a wrong statement about a real firm. Now the program notices such a site and asks a person to open it. In the second run it did this for the same firm.</p>
 <p>In my first run on the laptop, two firms were "verified" although two lists shared only their name. Now a contact, an address or the firm's own website must connect them.</p>
 
 <h2>What it cost</h2>
 <table>
 <tr><th>Part</th><th>Cost</th></tr>
-<tr><td>AI for this goal, from the step log</td><td>$0.53</td></tr>
-<tr><td>Per verified firm (cost of the goal ÷ verified firms)</td><td>$0.035 (about ₹3)</td></tr>
-<tr><td>All goals together, tests included</td><td>about $1.25</td></tr>
+<tr><td>AI for this goal, from the step log</td><td>$0.53, second run $0.50</td></tr>
+<tr><td>Per verified firm (cost of the goal ÷ verified firms)</td><td>$0.035 (about ₹3), second run $0.028</td></tr>
+<tr><td>All goals together, tests included, before the video</td><td>about $1.75</td></tr>
 <tr><td>Coding tool (Claude Code)</td><td>my plan, $20 a month</td></tr>
 </table>
 
 <h2>One decision I kept away from the AI</h2>
-<p><strong>The trust score.</strong> The AI collects facts and names mismatches, but plain arithmetic gives the points. A score decides if a real business gets work, so the same evidence must always give the same score, and a manager must be able to explain it to the owner of that business. The rules are about 200 lines of code with their own tests, and every point links to its source. The AI also cannot change the budget, approve a campaign or send a message.</p>
+<p><strong>The trust score.</strong> The AI collects facts and names mismatches, but plain arithmetic gives the points. A score decides if a real business gets work, so the same evidence must always give the same score, and a manager must be able to explain it to the owner of that business. The rules have their own tests, and every point links to its source. The AI also cannot change the budget, approve a campaign or send a message.</p>
 </body>
 </html>

@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
-import { POLICY } from '../../shared/policy.ts'
+import { LANG_NAME, offerLine, TEXT, type Lang } from '../../shared/join-text.ts'
+import { POLICY, type OfferItemKey } from '../../shared/policy.ts'
 import { api, post } from '../api.ts'
 import { OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
 type Level = 'Starter' | 'Silver' | 'Gold'
 interface View {
   district: string; others: number; lang: Exclude<Lang, 'en'>
-  me: { rank: number; name: string; points: number; level: Level; next: { name: Level; missing: number } | null; shown: boolean; code: string }
+  me: { rank: number; name: string; points: number; level: Level; next: { name: Level; missing: number } | null; shown: boolean; code: string; offer: { item: OfferItemKey; qty: number }[] }
   list: { rank: number; name: string; points: number; level: Level; me: boolean }[]
 }
 
@@ -36,6 +36,8 @@ export default function Board({ code }: { code: string }) {
         <div><span className="big">{t.levels[v.me.level]}</span><small>{t.level}</small></div>
         <p>{t.benefits[v.me.level]}{v.me.next && <small>{t.toNext.replace('{n}', String(v.me.next.missing)).replace('{level}', t.levels[v.me.next.name])}</small>}</p>
       </section>
+      <section className="card gift"><h2>{t.benefitsOf}</h2>
+        <ul>{v.me.offer.map((o) => <li key={o.item}>{offerLine(t, o.item, o.qty)}</li>)}{v.me.level !== 'Starter' && <li>{t.benefits[v.me.level]}</li>}</ul></section>
       <ol className="board">{v.list.map((m, i) => (
         <li key={i} className={m.me ? 'mine' : ''}><span className="place">{m.rank}</span><span className="grow"><strong>{m.name}</strong>{m.me && <small> ({t.you})</small>}<small className="muted">{t.levels[m.level]} · {t.benefits[m.level]}</small></span><span>{m.points}</span></li>
       ))}</ol>

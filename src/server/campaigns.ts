@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { checkOffer, describeOffer, rupees } from '../core/limits.ts'
 import { cleanPhone } from '../core/match.ts'
 import { DISTRICTS } from '../shared/districts.ts'
+import type { JoinError } from '../shared/join-text.ts'
 import { POLICY } from '../shared/policy.ts'
 import type { CampaignText, Messages, OfferLine } from '../shared/types.ts'
 import { budgetScope, langCode, plannedSpend, textProblems, translateBack } from './agents/campaign.ts'
@@ -17,7 +18,9 @@ import type { Ctx } from './llm.ts'
 /** A message the person in front of the screen should read. */
 export class UserError extends Error {
   status: 400 | 403 | 404 | 409 | 410
-  constructor(message: string, status: 400 | 403 | 404 | 409 | 410 = 400) { super(message); this.status = status }
+  /** The name of the same sentence in TEXT, so that the join page can say it in the language of the member. */
+  key?: JoinError
+  constructor(message: string, status: 400 | 403 | 404 | 409 | 410 = 400, key?: JoinError) { super(message); this.status = status; this.key = key }
 }
 
 export interface CampaignRow {
@@ -159,7 +162,7 @@ export const REASONS = ['offer', 'trust', 'time', 'other_company', 'page', 'othe
 export interface JoinView {
   name: string
   open: boolean
-  offer: { item: OfferLine['item']; qty: number; unitCost: number }[]
+  offer: OfferLine[]
   state: string
   districts: string[]
   district: string
@@ -175,7 +178,7 @@ export async function joinView(db: Db, tok: string): Promise<JoinView> {
   if (!t) throw new UserError('This link does not work any more.', 404)
   return {
     name: t.label, open: t.status === 'approved' && t.joined < t.places,
-    offer: t.offer.map((o) => ({ ...o, unitCost: POLICY.offerItems[o.item].unitCost })),
+    offer: t.offer,
     state: t.state, districts: DISTRICTS[t.state] ?? [], district: t.district, lang: langCode(t.state), memberCode: t.code, declined: !!t.declined_at,
   }
 }
@@ -212,12 +215,15 @@ export async function join(db: Db, tok: string, f: z.infer<typeof JoinForm>): Pr
       const already = await q.one<{ code: string }>('SELECT code FROM members WHERE tester_id = $1', [t.id])
       if (already) return already.code
       const c = await locked(q, t.campaign_id)
-      if (c.status !== 'approved') throw new UserError('This offer is closed.', 410)
-      if (c.joined >= c.places) throw new UserError('All places of this offer are taken.', 410)
+      if (c.status !== 'approved') throw new UserError('This offer is closed.', 410, 'closed')
+      if (c.joined >= c.places) throw new UserError('All places of this offer are taken.', 410, 'errFull')
       if (!DISTRICTS[c.state]?.includes(f.district)) throw new UserError('Please pick a district from the list.')
 
+      const friend = f.referral ? await q.one<{ id: number }>('SELECT id FROM members WHERE code = $1', [f.referral.replace(/[\s-]/g, '').toUpperCase()]) : null
+      // Said aloud, because a typing mistake would cost the friend the points
+      if (f.referral && !friend) throw new UserError('We do not know this code. Please check it, or leave the field empty.', 400, 'errFriend')
+
       await q.rows('UPDATE campaigns SET joined = joined + 1 WHERE id = $1', [c.id])
-      const friend = f.referral ? await q.one<{ id: number }>('SELECT id FROM members WHERE code = $1', [f.referral.toUpperCase()]) : null
       const code = Array.from(randomBytes(6), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')
       const m = (await q.one<{ id: number }>(
         `INSERT INTO members (campaign_id, tester_id, name, phone, state, district, kind, years, skills, show_on_board, consent_text, code, referred_by, reserved)
@@ -231,8 +237,8 @@ export async function join(db: Db, tok: string, f: z.infer<typeof JoinForm>): Pr
       return code
     })
   } catch (e) {
-    if (isDuplicate(e)) throw new UserError('This mobile number has already joined.', 409)
-    if (isCheckError(e)) throw new UserError('All places of this offer are taken.', 410)
+    if (isDuplicate(e)) throw new UserError('This mobile number has already joined.', 409, 'errUsed')
+    if (isCheckError(e)) throw new UserError('All places of this offer are taken.', 410, 'errFull')
     throw e
   }
 }

@@ -283,6 +283,15 @@ describe('small things that must not go wrong', () => {
     const texts = { english: { first: '', followup: '' }, regional: { first: '', followup: '' } }
     for (const places of [0, 2.5, 9000, null]) expect(EditForm.safeParse({ angle: 'Same angle', offer: [], places, texts }).error!.issues[0]!.message).toBe('Please write the places as a whole number from 1 to 5,000.')
   })
+  it('shows which goal has checked answers, also on the page of another goal', async () => {
+    const cookie = await loginAs('review-test')
+    await db.rows(`INSERT INTO runs (goal, created_by) VALUES ('Goal one', 'Mani'), ('Goal two', 'Mani')`)
+    await db.rows(`INSERT INTO hand_checks (run_id, kind, subject, claim, verdict) VALUES (1, 'k', 's', 'a', 'right'), (1, 'k', 's', 'b', 'wrong'), (1, 'k', 's', 'c', NULL)`)
+    const { runs } = (await call('/runs', { cookie })).json as { runs: { id: number; checked: number }[] }
+    expect(runs.map((r) => [r.id, r.checked])).toEqual([[2, 0], [1, 2]])
+    expect((await call('/runs/2/checks', { cookie })).json.elsewhere).toEqual([{ goal: 1, checked: 2, right: 1 }])
+    expect((await call('/runs/1/checks', { cookie })).json.elsewhere).toEqual([])
+  })
   it('every join text is there in every language, in its own script', () => {
     const script = { te: /\p{Script=Telugu}/u, hi: /\p{Script=Devanagari}/u, mr: /\p{Script=Devanagari}/u }
     const all = (o: object): string[] => Object.values(o).flatMap((v) => (typeof v === 'string' ? [v] : all(v)))

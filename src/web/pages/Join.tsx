@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { LANG_NAME, TEXT, type Lang } from '../../shared/join-text.ts'
+import { LANG_NAME, offerLine, TEXT, type JoinError, type Lang } from '../../shared/join-text.ts'
 import type { OfferItemKey } from '../../shared/policy.ts'
-import { api, post } from '../api.ts'
+import { api, post, type Refused } from '../api.ts'
 import { go, OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
-interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: number; unitCost: number }[]; districts: string[]; district: string; lang: Exclude<Lang, 'en'>; memberCode: string | null; declined: boolean }
+interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: number }[]; districts: string[]; district: string; lang: Exclude<Lang, 'en'>; memberCode: string | null; declined: boolean }
 
 /** The page behind the link in a message. Made for a small phone. */
 export default function Join({ token }: { token: string }) {
@@ -38,7 +38,7 @@ export default function Join({ token }: { token: string }) {
       })
       setLang(lang) // kept, so that the leaderboard opens in the same language
       go(`/board/${code}`)
-    } catch (x) { setProblem((x as Error).message); setBusy(false) }
+    } catch (x) { setProblem(t[(x as Refused).key as JoinError] ?? (x as Error).message); setBusy(false) }
   }
   const sayNo = async (reason: string) => { if (!preview) await post(`/join/${token}/no`, { reason }).catch(() => {}); setStep('bye') }
 
@@ -57,7 +57,7 @@ export default function Join({ token }: { token: string }) {
               <>
                 <p>{t.intro}</p>
                 <section className="card gift"><h2>{t.get}</h2>
-                  <ul>{v.offer.map((o) => <li key={o.item}>{t.offer[o.item].replace('{amount}', String(o.unitCost)).replace('{n}', String(o.qty))}{o.item === 'training' && o.qty > 1 ? ` × ${o.qty}` : ''}</li>)}</ul>
+                  <ul>{v.offer.map((o) => <li key={o.item}>{offerLine(t, o.item, o.qty)}</li>)}</ul>
                   <p className="small">{t.noPromise}</p></section>
                 <form className="card" onSubmit={(e) => void submit(e)} noValidate>
                   <label>{t.name}<input name="name" autoComplete="name" defaultValue={v.name} maxLength={60} /></label>

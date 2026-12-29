@@ -36,9 +36,9 @@ export default function Saved({ id }: { id: string }) {
         <section key={i} className={b.rows ? 'card scroll' : undefined}>
           {b.title && <h2>{b.title}</h2>}
           {b.text && <p className="pre">{b.text}</p>}
-          {b.rows && <table className="copy">
+          {b.rows && <table className={b.head ? 'copy cards' : 'copy'}>
             {b.head && <thead><tr>{b.head.map((h) => <th key={h}>{h}</th>)}</tr></thead>}
-            <tbody>{b.rows.map((r, n) => <tr key={n} className={only && spread && hit(r) ? 'hit' : undefined}>{r.map((x, m) => <td key={m}>{x}</td>)}</tr>)}</tbody>
+            <tbody>{b.rows.map((r, n) => <tr key={n} className={only && spread && hit(r) ? 'hit' : undefined}>{r.map((x, m) => <td key={m} data-label={b.head?.[m]}>{x}</td>)}</tr>)}</tbody>
           </table>}
         </section>
       ))}

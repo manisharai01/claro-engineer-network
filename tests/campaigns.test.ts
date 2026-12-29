@@ -188,6 +188,17 @@ describe('leaderboard', () => {
     expect(shownName('Ravi Kumar Naidu')).toBe('Ravi K.')
   })
 
+  it('a wrong code from a friend is said aloud, and takes no place', async () => {
+    const id = await draft()
+    await approve(db, id, 'Mani')
+    const asha = await join(db, await tester(id, 'Asha'), form())
+    const ravi = await tester(id, 'Ravi')
+    await expect(join(db, ravi, form({ name: 'Ravi', phone: '9000000078', referral: 'ZZZZZZ' }))).rejects.toMatchObject({ key: 'errFriend' })
+    expect((await get(id)).joined).toBe(1)
+    await join(db, ravi, form({ name: 'Ravi', phone: '9000000078', referral: ` ${asha.slice(0, 3).toLowerCase()} ${asha.slice(3)}` }))
+    expect((await board(db, asha)).me.points).toBe(170)
+  })
+
   it('training points are given once', async () => {
     const id = await draft()
     await approve(db, id, 'Mani')

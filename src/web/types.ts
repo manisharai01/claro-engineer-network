@@ -5,7 +5,7 @@ export interface Me { id: number; login: string; name: string; role: 'admin' | '
 export type Status = 'queued' | 'running' | 'ready' | 'failed' | 'refused'
 export type Stage = 'plan' | 'scout' | 'analyse' | 'campaign' | 'done'
 
-export interface RunLine { id: number; goal: string; status: Status; stage: Stage; created_by: string; created_at: string; districts: string[] | null; cost: number; picked: number; drafts: number; approved: number }
+export interface RunLine { id: number; goal: string; status: Status; stage: Stage; created_by: string; created_at: string; districts: string[] | null; cost: number; picked: number; drafts: number; approved: number; checked: number }
 export interface SourceInfo { key: string; name: string; access: 'auto' | 'hand' }
 
 export interface PlanInfo { state: string; districts: string[]; count: number; searchWords: string[]; sources: { key: string; name: string; access: 'auto' | 'hand'; why: string }[]; reliableMeans: string; assumptions: string[]; language: string }

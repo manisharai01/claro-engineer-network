@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { api, post } from '../api.ts'
 import type { Check } from '../types.ts'
-import { Button, Loading, Notice, Out, Pill, useLoad } from '../ui.tsx'
+import { Button, Link, Loading, Notice, Out, Pill, useLoad } from '../ui.tsx'
 
 const NEED = 25
 const TONE = { right: 'good', wrong: 'bad', unclear: 'grey' } as const
 
 export default function Checks({ id }: { id: number }) {
-  const { data, error, reload } = useLoad<{ checks: Check[] }>(() => api(`/runs/${id}/checks`), [id])
+  const { data, error, reload } = useLoad<{ checks: Check[]; elsewhere: { goal: number; checked: number; right: number }[] }>(() => api(`/runs/${id}/checks`), [id])
   const [at, setAt] = useState<number | null>(null)
   const [note, setNote] = useState('')
   if (!data) return <Loading error={error} />
@@ -23,6 +23,7 @@ export default function Checks({ id }: { id: number }) {
       <section className="card">
         <div className="head-line"><h2>{done.length} of {all.length} checked</h2>{done.length < NEED ? <Pill tone="warn">{NEED - done.length} more needed</Pill> : <Pill tone="good">Enough for the report</Pill>}</div>
         <p className="muted">Open the source and compare. These numbers go into the AI report, so please be strict.</p>
+        {done.length < NEED && data.elsewhere.map((g) => <p key={g.goal}><Link to={`/goals/${g.goal}/checks`}>Goal {g.goal}</Link> is already checked: {g.right} of {g.checked} answers were right.</p>)}
         <div className="scroll"><table><thead><tr><th>What the AI did</th><th className="r">Right</th><th className="r">Wrong</th><th className="r">Unclear</th><th className="r">Open</th></tr></thead>
           <tbody>{kinds.map((k) => <tr key={k}><td>{k}</td>{(['right', 'wrong', 'unclear', null] as const).map((v) => <td className="r" key={String(v)}>{count(k, v)}</td>)}</tr>)}
             <tr className="sum"><td>Together</td>{(['right', 'wrong', 'unclear', null] as const).map((v) => <td className="r" key={String(v)}>{count(null, v)}</td>)}</tr></tbody></table></div>

@@ -55,7 +55,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
   const aiState = () => (env.AI_LOCAL_URL ? 'local' : env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN ? 'ready' : 'missing')
 
   app.onError((e, c) => {
-    if (e instanceof C.UserError) return c.json({ error: e.message }, e.status)
+    if (e instanceof C.UserError) return c.json({ error: e.message, key: e.key }, e.status)
     console.error(e)
     return c.json({ error: 'Something went wrong. Please try again.' }, 500)
   })
@@ -128,7 +128,8 @@ export function createApp({ db, ai, env, start }: AppDeps) {
          (SELECT COALESCE(sum(cost_usd), 0)::float8 FROM steps s WHERE s.run_id = r.id) AS cost,
          (SELECT count(*)::int FROM leads l WHERE l.run_id = r.id AND l.chosen) AS picked,
          (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'draft') AS drafts,
-         (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'approved') AS approved
+         (SELECT count(*)::int FROM campaigns k WHERE k.run_id = r.id AND k.status = 'approved') AS approved,
+         (SELECT count(*)::int FROM hand_checks h WHERE h.run_id = r.id AND h.verdict IS NOT NULL) AS checked
        FROM runs r ORDER BY r.id DESC LIMIT 50`)
     // The portal list says who has finished installations in a district. Where it is saved, a goal finds the most.
     const lists = await db.rows<{ label: string }>(`SELECT label FROM snapshots WHERE method = 'hand' AND source_key = ANY($1) GROUP BY label ORDER BY max(id) DESC`, [SOURCES.filter((s) => s.type === 'portal').map((s) => s.key)])
@@ -298,7 +299,10 @@ export function createApp({ db, ai, env, start }: AppDeps) {
   // Hand check
   app.get('/runs/:id/checks', async (c) => {
     const id = num(c)
-    return c.json({ checks: await db.rows('SELECT id, kind, subject, claim, quote, url, verdict, note, checked_by, checked_at FROM hand_checks WHERE run_id = $1 ORDER BY id', [id]) })
+    return c.json({
+      checks: await db.rows('SELECT id, kind, subject, claim, quote, url, verdict, note, checked_by, checked_at FROM hand_checks WHERE run_id = $1 ORDER BY id', [id]),
+      elsewhere: await db.rows(`SELECT run_id AS goal, count(*)::int AS checked, count(*) FILTER (WHERE verdict = 'right')::int AS "right" FROM hand_checks WHERE run_id <> $1 AND verdict IS NOT NULL GROUP BY run_id ORDER BY run_id DESC`, [id]),
+    })
   })
   app.post('/checks/:id', async (c) => {
     const f = await body(c, z.object({ verdict: z.enum(['right', 'wrong', 'unclear']).nullable(), note: z.string().trim().max(500).default('') }))

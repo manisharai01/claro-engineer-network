@@ -122,7 +122,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
 th { font-size: .85rem; color: var(--soft); }
 .r { text-align: right; }
-/* A saved copy: lines inside a cell stay as they are, and on a phone the table moves sideways instead of getting too narrow */
+/* A saved copy: lines inside a cell stay as they are. On a phone a table with a head becomes a list of cards, and one without a head moves sideways. */
 .copy td { white-space: pre-line; vertical-align: top; min-width: 5.5rem; }
 .copy td:first-child { min-width: 2rem; }
 .copy thead + tbody td:first-child { min-width: 11rem; font-weight: 600; }
@@ -208,6 +208,12 @@ blockquote { margin: .25rem 0; padding: .35rem .7rem; border-left: 3px solid var
   .top nav { margin-left: -.75rem; }
   .who { margin-left: -.5rem; }
   th, td { padding: .4rem .25rem; font-size: .88rem; }
+  .cards, .cards tbody { display: block; }
+  .cards thead { display: none; }
+  .cards tr { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .cards td, .copy.cards tbody td:first-child { display: block; min-width: 0; padding: .1rem 0; border: 0; overflow-wrap: anywhere; }
+  .cards td:not(:first-child)::before { content: attr(data-label) ': '; color: var(--soft); }
+  .cards td:empty { display: none; }
 }
 @media (max-width: 900px) { .tester-actions select { font-size: 1rem; } }
 @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }

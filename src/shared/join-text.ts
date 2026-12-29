@@ -1,4 +1,4 @@
-import type { OfferItemKey } from './policy.ts'
+import { POLICY, type OfferItemKey } from './policy.ts'
 
 /**
  * Texts of the join page and the leaderboard. They are fixed and not written by the AI, because
@@ -19,12 +19,19 @@ export interface JoinText {
   district: string; years: string; skills: string; skill: Record<Skill, string>; friendCode: string
   consent: string; showMe: string; noDocs: string; submit: string; no: string; why: string; reason: Record<Reason, string>
   goodbye: string; closed: string; joined: string; openBoard: string; choose: string; wait: string
-  errName: string; errPhone: string; errYears: string; errConsent: string
-  board: string; rank: string; points: string; level: string; benefit: string; toNext: string; earn: string
+  errName: string; errPhone: string; errYears: string; errConsent: string; errFriend: string; errUsed: string; errFull: string
+  board: string; rank: string; points: string; level: string; benefitsOf: string; toNext: string; earn: string
   earnBy: Record<'joined' | 'profile' | 'training' | 'friend', string>
   code: string; codeHelp: string; hidden: string; forget: string; forgetSure: string; forgotten: string; you: string
   levels: Record<Level, string>; benefits: Record<Level, string>
 }
+
+/** What the server can refuse when somebody joins. */
+export type JoinError = 'closed' | 'errFriend' | 'errUsed' | 'errFull'
+
+/** One line of the offer, for example "Joining kit: insulated gloves, a line tester and an ID card". */
+export const offerLine = (t: JoinText, item: OfferItemKey, qty: number) =>
+  t.offer[item].replace('{amount}', String(POLICY.offerItems[item].unitCost)).replace('{n}', String(qty)) + (item === 'training' && qty > 1 ? ` × ${qty}` : '')
 
 export const TEXT: Record<Lang, JoinText> = {
   en: {
@@ -47,11 +54,12 @@ export const TEXT: Record<Lang, JoinText> = {
     reason: { offer: 'The offer does not suit me', trust: 'I do not trust this message', time: 'I have no time now', other_company: 'I work with another company', page: 'This page was hard to use', other: 'Another reason' },
     goodbye: 'All right. We will not write to you again.', closed: 'This offer is closed.', joined: 'You have joined. Thank you!', openBoard: 'See the leaderboard', choose: 'Please choose', wait: 'Please wait…',
     errName: 'Please write your name.', errPhone: 'Please write a 10-digit mobile number.', errYears: 'Please write the years as a whole number from 0 to 60, or leave the field empty.', errConsent: 'Please agree, or close the page.',
-    board: 'Leaderboard {district}', rank: 'Your place', points: 'points', level: 'Level', benefit: 'Benefit', toNext: '{n} more points to {level}', earn: 'How to get points',
+    errFriend: 'We do not know this code. Please check it, or leave the field empty.', errUsed: 'This mobile number has already joined.', errFull: 'All places of this offer are taken.',
+    board: 'Leaderboard {district}', rank: 'Your place', points: 'points', level: 'Level', benefitsOf: 'Your benefits', toNext: '{n} more points to {level}', earn: 'How to get points',
     earnBy: { joined: 'For joining', profile: 'For telling us your experience and work', training: 'For finishing the training', friend: 'When a friend joins with your code' },
     code: 'Your code', codeHelp: 'A friend writes this code when joining.', hidden: '{n} more members chose not to be shown.', forget: 'Delete my data', forgetSure: 'Your details and points are deleted at once. Go on?', forgotten: 'Your data is deleted.', you: 'you',
     levels: { Starter: 'Starter', Silver: 'Silver', Gold: 'Gold' },
-    benefits: { Starter: 'The joining offer', Silver: 'Faster payment on every job', Gold: 'First call on new jobs in the district' },
+    benefits: { Starter: 'The offer from the invitation', Silver: 'Faster payment on every job', Gold: 'First call on new jobs in the district' },
   },
   te: {
     demo: 'ఇది ఒక ఉద్యోగ పరీక్ష కోసం చేసిన డెమో. ఇది Claro Energy అధికారిక పేజీ కాదు, ఇందులో నిజమైన ఆఫర్ లేదు.',
@@ -73,11 +81,12 @@ export const TEXT: Record<Lang, JoinText> = {
     reason: { offer: 'ఈ ఆఫర్ నాకు సరిపోదు', trust: 'ఈ సందేశంపై నమ్మకం లేదు', time: 'ఇప్పుడు సమయం లేదు', other_company: 'వేరే కంపెనీతో పని చేస్తున్నాను', page: 'ఈ పేజీ వాడటం కష్టంగా ఉంది', other: 'వేరే కారణం' },
     goodbye: 'సరే. మేము మీకు మళ్లీ సందేశం పంపము.', closed: 'ఈ ఆఫర్ ముగిసింది.', joined: 'మీరు చేరారు. ధన్యవాదాలు!', openBoard: 'లీడర్‌బోర్డ్ చూడండి', choose: 'ఎంచుకోండి', wait: 'దయచేసి వేచి ఉండండి…',
     errName: 'దయచేసి మీ పేరు రాయండి.', errPhone: 'దయచేసి 10 అంకెల మొబైల్ నంబర్ రాయండి.', errYears: 'దయచేసి అనుభవం ఎన్ని సంవత్సరాలో 0 నుండి 60 వరకు పూర్తి సంఖ్యలో రాయండి, లేదా ఖాళీగా వదిలేయండి.', errConsent: 'దయచేసి అంగీకారం తెలపండి, లేదా పేజీని మూసివేయండి.',
-    board: '{district} లీడర్‌బోర్డ్', rank: 'మీ స్థానం', points: 'పాయింట్లు', level: 'స్థాయి', benefit: 'ప్రయోజనం', toNext: '{level} స్థాయికి ఇంకా {n} పాయింట్లు', earn: 'పాయింట్లు ఎలా వస్తాయి',
+    errFriend: 'ఈ కోడ్ మా దగ్గర లేదు. దయచేసి సరిచూసుకోండి, లేదా ఖాళీగా వదిలేయండి.', errUsed: 'ఈ మొబైల్ నంబర్‌తో ఇప్పటికే చేరారు.', errFull: 'ఈ ఆఫర్‌లో అన్ని స్థానాలు నిండిపోయాయి.',
+    board: '{district} లీడర్‌బోర్డ్', rank: 'మీ స్థానం', points: 'పాయింట్లు', level: 'స్థాయి', benefitsOf: 'మీ ప్రయోజనాలు', toNext: '{level} స్థాయికి ఇంకా {n} పాయింట్లు', earn: 'పాయింట్లు ఎలా వస్తాయి',
     earnBy: { joined: 'చేరినందుకు', profile: 'అనుభవం, పనుల వివరాలు ఇచ్చినందుకు', training: 'శిక్షణ పూర్తి చేసినందుకు', friend: 'మీ కోడ్‌తో స్నేహితుడు చేరినప్పుడు' },
     code: 'మీ కోడ్', codeHelp: 'స్నేహితుడు చేరేటప్పుడు ఈ కోడ్ రాయాలి.', hidden: 'మరో {n} మంది తమ పేరు చూపించవద్దని కోరారు.', forget: 'నా వివరాలు తొలగించండి', forgetSure: 'మీ వివరాలు, పాయింట్లు వెంటనే తొలగిపోతాయి. కొనసాగించాలా?', forgotten: 'మీ వివరాలు తొలగించాము.', you: 'మీరు',
     levels: { Starter: 'ప్రారంభ', Silver: 'సిల్వర్', Gold: 'గోల్డ్' },
-    benefits: { Starter: 'చేరినప్పటి ఆఫర్', Silver: 'ప్రతి పనికి త్వరిత చెల్లింపు', Gold: 'జిల్లాలో కొత్త పనులకు మొదటి అవకాశం' },
+    benefits: { Starter: 'ఆహ్వానంలోని ఆఫర్', Silver: 'ప్రతి పనికి త్వరిత చెల్లింపు', Gold: 'జిల్లాలో కొత్త పనులకు మొదటి అవకాశం' },
   },
   hi: {
     demo: 'यह एक नौकरी के असाइनमेंट का डेमो है। यह Claro Energy का आधिकारिक पेज नहीं है और इसमें कोई असली ऑफ़र नहीं है।',
@@ -99,11 +108,12 @@ export const TEXT: Record<Lang, JoinText> = {
     reason: { offer: 'यह ऑफ़र मेरे काम का नहीं', trust: 'इस संदेश पर भरोसा नहीं', time: 'अभी समय नहीं है', other_company: 'दूसरी कंपनी के साथ काम करता/करती हूँ', page: 'यह पेज इस्तेमाल करना मुश्किल था', other: 'कोई और कारण' },
     goodbye: 'ठीक है। हम आपको फिर संदेश नहीं भेजेंगे।', closed: 'यह ऑफ़र बंद हो चुका है।', joined: 'आप जुड़ गए हैं। धन्यवाद!', openBoard: 'लीडरबोर्ड देखें', choose: 'चुनें', wait: 'कृपया रुकें…',
     errName: 'कृपया अपना नाम लिखें।', errPhone: 'कृपया 10 अंकों का मोबाइल नंबर लिखें।', errYears: 'कृपया अनुभव के साल 0 से 60 तक पूरी संख्या में लिखें, या खाली छोड़ दें।', errConsent: 'कृपया सहमति दें, या पेज बंद कर दें।',
-    board: '{district} लीडरबोर्ड', rank: 'आपका स्थान', points: 'पॉइंट', level: 'लेवल', benefit: 'फ़ायदा', toNext: '{level} तक {n} पॉइंट और', earn: 'पॉइंट कैसे मिलते हैं',
+    errFriend: 'यह कोड हमारे पास नहीं है। कृपया इसे जाँच लें, या खाली छोड़ दें।', errUsed: 'इस मोबाइल नंबर से पहले ही कोई जुड़ चुका है।', errFull: 'इस ऑफ़र की सभी जगहें भर चुकी हैं।',
+    board: '{district} लीडरबोर्ड', rank: 'आपका स्थान', points: 'पॉइंट', level: 'लेवल', benefitsOf: 'आपके फ़ायदे', toNext: '{level} तक {n} पॉइंट और', earn: 'पॉइंट कैसे मिलते हैं',
     earnBy: { joined: 'जुड़ने पर', profile: 'अनुभव और काम बताने पर', training: 'ट्रेनिंग पूरी करने पर', friend: 'आपके कोड से दोस्त के जुड़ने पर' },
     code: 'आपका कोड', codeHelp: 'दोस्त जुड़ते समय यह कोड लिखे।', hidden: '{n} और सदस्यों ने अपना नाम न दिखाने को कहा है।', forget: 'मेरी जानकारी हटाएँ', forgetSure: 'आपकी जानकारी और पॉइंट तुरंत हट जाएँगे। आगे बढ़ें?', forgotten: 'आपकी जानकारी हटा दी गई है।', you: 'आप',
     levels: { Starter: 'शुरुआती', Silver: 'सिल्वर', Gold: 'गोल्ड' },
-    benefits: { Starter: 'जुड़ने का ऑफ़र', Silver: 'हर काम पर जल्दी भुगतान', Gold: 'ज़िले के नए कामों के लिए पहला मौका' },
+    benefits: { Starter: 'न्योते में दिया गया ऑफ़र', Silver: 'हर काम पर जल्दी भुगतान', Gold: 'ज़िले के नए कामों के लिए पहला मौका' },
   },
   mr: {
     demo: 'हा एका नोकरीच्या असाइनमेंटसाठी केलेला डेमो आहे. हे Claro Energy चे अधिकृत पान नाही आणि यात खरी ऑफर नाही.',
@@ -125,10 +135,11 @@ export const TEXT: Record<Lang, JoinText> = {
     reason: { offer: 'ही ऑफर माझ्यासाठी योग्य नाही', trust: 'या संदेशावर विश्वास नाही', time: 'सध्या वेळ नाही', other_company: 'दुसऱ्या कंपनीसोबत काम करतो/करते', page: 'हे पान वापरणे कठीण होते', other: 'दुसरे कारण' },
     goodbye: 'ठीक आहे. आम्ही तुम्हाला पुन्हा संदेश पाठवणार नाही.', closed: 'ही ऑफर बंद झाली आहे.', joined: 'तुम्ही सामील झाला आहात. धन्यवाद!', openBoard: 'लीडरबोर्ड पाहा', choose: 'निवडा', wait: 'कृपया थांबा…',
     errName: 'कृपया तुमचे नाव लिहा.', errPhone: 'कृपया 10 अंकी मोबाइल नंबर लिहा.', errYears: 'कृपया अनुभवाची वर्षे 0 ते 60 मध्ये पूर्ण संख्येत लिहा, किंवा रिकामे सोडा.', errConsent: 'कृपया संमती द्या, किंवा पान बंद करा.',
-    board: '{district} लीडरबोर्ड', rank: 'तुमचे स्थान', points: 'गुण', level: 'स्तर', benefit: 'फायदा', toNext: '{level} साठी आणखी {n} गुण', earn: 'गुण कसे मिळतात',
+    errFriend: 'हा कोड आमच्याकडे नाही. कृपया तो तपासून पाहा, किंवा रिकामे सोडा.', errUsed: 'या मोबाइल नंबरने आधीच सामील झाले आहे.', errFull: 'या ऑफरच्या सर्व जागा भरल्या आहेत.',
+    board: '{district} लीडरबोर्ड', rank: 'तुमचे स्थान', points: 'गुण', level: 'स्तर', benefitsOf: 'तुमचे फायदे', toNext: '{level} साठी आणखी {n} गुण', earn: 'गुण कसे मिळतात',
     earnBy: { joined: 'सामील झाल्याबद्दल', profile: 'अनुभव आणि कामे सांगितल्याबद्दल', training: 'प्रशिक्षण पूर्ण केल्याबद्दल', friend: 'तुमच्या कोडने मित्र सामील झाल्यावर' },
     code: 'तुमचा कोड', codeHelp: 'मित्राने सामील होताना हा कोड लिहावा.', hidden: 'आणखी {n} सदस्यांनी नाव न दाखवण्यास सांगितले आहे.', forget: 'माझी माहिती हटवा', forgetSure: 'तुमची माहिती आणि गुण लगेच हटवले जातील. पुढे जायचे?', forgotten: 'तुमची माहिती हटवली आहे.', you: 'तुम्ही',
     levels: { Starter: 'प्रारंभिक', Silver: 'सिल्व्हर', Gold: 'गोल्ड' },
-    benefits: { Starter: 'सामील होण्याची ऑफर', Silver: 'प्रत्येक कामाचे पैसे लवकर', Gold: 'जिल्ह्यातील नव्या कामांसाठी पहिली संधी' },
+    benefits: { Starter: 'निमंत्रणातील ऑफर', Silver: 'प्रत्येक कामाचे पैसे लवकर', Gold: 'जिल्ह्यातील नव्या कामांसाठी पहिली संधी' },
   },
 }

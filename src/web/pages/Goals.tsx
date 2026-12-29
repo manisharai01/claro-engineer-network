@@ -44,7 +44,7 @@ export default function Goals({ ready }: { ready: boolean }) {
             <li key={r.id}>
               <Link to={`/goals/${r.id}/${r.status === 'ready' ? 'campaigns' : 'log'}`} className="row">
                 <span className="grow"><strong>{r.goal}</strong><small className="muted">{day(r.created_at)} · {r.created_by}{r.districts ? ` · ${list(r.districts.map(place))}` : ''}</small></span>
-                <span className="muted small nowrap">{r.picked ? `${r.picked} picked · ` : ''}{usd(r.cost)}</span>
+                <span className="muted small nowrap">{r.picked ? `${r.picked} picked · ` : ''}{r.checked ? `${r.checked} answers checked · ` : ''}{usd(r.cost)}</span>
                 {statusPill(r)}
               </Link>
             </li>

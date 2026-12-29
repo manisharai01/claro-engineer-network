@@ -39,7 +39,7 @@ export async function searchWeb(ctx: Ctx, query: string): Promise<{ title: strin
     await logStep(ctx.db, ctx.runId, {
       agent: 'analyst', action: DID, model, ms: Date.now() - t0, costUsd: costOf(model, m.usage) + searches * 0.01,
       tokensIn: m.usage.input_tokens, tokensOut: m.usage.output_tokens,
-      summary: `"${query}": ${hits.length ? hits.map((h) => hostOf(h.url)).join(', ') : 'nothing useful'}`,
+      summary: `"${query}": ${hits.length ? [...new Set(hits.map((h) => hostOf(h.url)))].join(', ') : 'nothing useful'}`,
     })
     return hits
   } catch (e) {
