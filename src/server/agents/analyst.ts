@@ -145,7 +145,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
       description: 'Searches the web, for example for the company website. Returns page titles and addresses. Use it when no website is known.',
       input: z.object({ query: z.string() }),
       run: async ({ query }) => {
-        if (!(await searchesLeft(ctx))) return { results: [], note: 'No web searches are left for this goal. Finish with what you have.' }
+        if (!(await searchesLeft(ctx))) return { results: [], note: 'This search was NOT done, because no web searches are left for this goal. Finish with what you have, and do not write that a search found nothing.' }
         const results = await searchWeb(ctx, query)
         results.forEach((r) => canOpen.add(hostOf(r.url).toLowerCase()))
         return { results }

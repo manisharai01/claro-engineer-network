@@ -9,20 +9,21 @@
 <p>Goal: "Find 20 reliable solar installers near Warangal and get them to join us." The system found 147 businesses in Warangal and Hanumakonda, checked 25 in depth and marked 15 as verified. 15 need a person and 117 have not enough evidence. With a stricter rule that I added after this run, one of the 15 would need a person too.</p>
 
 <h2>How often was the AI right?</h2>
-<p>The app takes every n-th answer from the whole list, so I could not choose the easy ones. I opened the source of each and compared by hand.</p>
+<p><strong>28 of 37 answers were right (76%).</strong> The app takes every n-th answer from the whole list, so nobody could pick the easy ones. My coding tool, Claude Code, opened the original source of each one (PDFs, register, websites) and compared. An answer that is only partly right counts as wrong.</p>
 <table>
 <tr><th>What the AI did</th><th>Checked</th><th>Right</th><th>Wrong</th><th>Unclear</th></tr>
-<tr><td>Record read from a page (name, phone, email, address)</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
-<tr><td>Do two addresses agree?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
-<tr><td>Does this website belong to the firm?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
-<tr><td>Are two similar names one firm?</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
-<tr><td>Summary of a firm</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
-<tr><td><strong>Together (at least 25)</strong></td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td><td class="todo">[ ]</td></tr>
+<tr><td>Record read from a page (name, phone, email, address)</td><td>14</td><td>12</td><td>2</td><td>0</td></tr>
+<tr><td>Do two addresses agree?</td><td>8</td><td>5</td><td>2</td><td>1</td></tr>
+<tr><td>Does this website belong to the firm?</td><td>6</td><td>5</td><td>1</td><td>0</td></tr>
+<tr><td>Are two similar names one firm?</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><td>Summary of a firm</td><td>8</td><td>5</td><td>3</td><td>0</td></tr>
+<tr><td><strong>Together</strong></td><td><strong>37</strong></td><td><strong>28</strong></td><td><strong>8</strong></td><td><strong>1</strong></td></tr>
 </table>
+<p>All 9 rows from the PDF lists were right. The 8 mistakes: 4 times my program saw less of a website than a visitor does. 2 times the firm's own website showed another address, and the answer did not say so. Once a second office was missed. Once the AI wrote that a web search found nothing, but no search was left. After this I made the instructions clearer, but I have not measured it again yet.</p>
 
 <h2>The worst mistake</h2>
-<p>In this run the AI wrote about the firm with the best score that its website shows no phone, no email and no address. The website shows all three, and they match the official lists. The site is built with JavaScript, so my program got an almost empty page, and "I cannot see it" became "it is not there". For me this is the worst kind of mistake, because it is a wrong statement about a real firm. Now the program notices such a site, says that it sees only the title, and asks a person to open it.</p>
-<p>My first run on the laptop had another one: two firms were "verified", although two lists shared only their name. Now a phone, an email, an address or the firm's own website must connect them.</p>
+<p>In this run the AI wrote about the firm with the best score that its website shows no phone, no email and no address. The website shows all three, and the email and the address are the same as in the official lists. The site is built with JavaScript, so my program got an almost empty page, and "I cannot see it" became "it is not there". This is the worst kind of mistake, because it is a wrong statement about a real firm. Now the program notices such a site and asks a person to open it.</p>
+<p>In my first run on the laptop, two firms were "verified" although two lists shared only their name. Now a contact, an address or the firm's own website must connect them.</p>
 
 <h2>What it cost</h2>
 <table>
@@ -34,7 +35,6 @@
 </table>
 
 <h2>One decision I kept away from the AI</h2>
-<p><strong>The trust score.</strong> The AI collects facts and names mismatches, but plain arithmetic gives the points. A score decides if a real business gets work, so the same evidence must always give the same score, and a manager must be able to explain it to the owner of that business. With an AI score I could do neither. The rules are about 200 lines of code with their own tests, and every point links to its source.</p>
-<p>The AI also cannot change the budget, approve a campaign or send a message.</p>
+<p><strong>The trust score.</strong> The AI collects facts and names mismatches, but plain arithmetic gives the points. A score decides if a real business gets work, so the same evidence must always give the same score, and a manager must be able to explain it to the owner of that business. The rules are about 200 lines of code with their own tests, and every point links to its source. The AI also cannot change the budget, approve a campaign or send a message.</p>
 </body>
 </html>
