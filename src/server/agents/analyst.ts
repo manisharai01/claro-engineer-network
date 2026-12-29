@@ -84,7 +84,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
     ...evidence.map(entryLine),
     addressLine(evidence),
     installs.length > 1 ? `Installations in the area together: ${installs.reduce((x, y) => x + y, 0)}` : '',
-    off.hit ? `It is on the portal's list of deactivated vendors: ${off.hit.reason}, ${off.hit.date}.` : off.checked ? 'It is not on the portal\'s list of deactivated vendors.' : '',
+    off.hit ? `It is on the portal's list of deactivated vendors: ${off.hit.reason}, ${off.hit.date}.` : off.checked ? `It is not on the portal's list of deactivated vendors.${off.namesake ? ' Another vendor with the same name but a different phone and email is.' : ''}` : '',
     mixed.length > 1 ? `${listOf(mixed.map(placeName))} belong together and addresses mix them. That alone is not a mismatch.` : '',
     fromEntries.length ? `Possible website, from its email address: ${fromEntries.join(', ')}` : `No website is known${searchIsOff(ctx) ? ' and there is no web search, so answer null for the website' : ''}.`,
     ...others.map((o) => `Nearly the same name: record ${o.id} "${o.name}"\n  ${o.lines.map((l) => l.replace(/^#\d+ /, '')).join('\n  ')}`),
@@ -97,9 +97,11 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
   /** What the AI gets to see of a website: never the page itself, only how it compares with the entries. */
   const compared = (s: SiteReport) => {
     const r = s.record
+    const same = (theirs: string[], ours: string[]) => (!theirs.length ? 'the site shows none' : theirs.some((x) => ours.includes(x)) ? 'yes' : 'no')
     const out = {
       company_name_on_site: r.name, name_similarity: Number(similarity(r.name, b.name).toFixed(2)),
-      same_phone: r.phones.some((p) => b.phones.includes(p)), same_email: r.emails.some((e) => b.emails.includes(e)),
+      same_phone: same(r.phones, b.phones), same_email: same(r.emails, b.emails),
+      an_email_in_the_file_uses_this_site: b.emails.some((e) => websiteFromEmail(e) === hostOf(s.url)),
       address_on_site: r.address, district: r.district, does_solar_work: s.doesSolar, services: s.services,
     }
     numbersIn(JSON.stringify(out)).forEach((n) => allowedNumbers.add(n))
@@ -154,7 +156,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
         const withAddress = new Set(evidence.filter((e) => e.data.address).map((e) => e.sourceKey))
         // What is not an address says nothing about a website, and an entry is not a lookalike. Dropping it here saves a round.
         const host = f.website && siteOf(f.website.url)
-        const website = host ? f.website : null
+        const website = host && f.website ? { ...f.website, url: sites.get(host)?.url ?? `https://${host}` } : null
         const lookalikes = f.lookalikes.flatMap((l) => { const o = others.find((x) => x.id === l.id); return o ? [{ ...l, name: o.name }] : [] })
         const site = host ? sites.get(host) : undefined
         if (site?.record.address) withAddress.add('website')
@@ -172,6 +174,7 @@ export async function analyseOne(ctx: Ctx, plan: Plan, businessId: number, net: 
           const linked = contact || b.emails.some((e) => websiteFromEmail(e) === host)
           const alike = similarity(r.name, b.name) >= 0.6
           if (website.status === 'belongs' && !linked && !alike) wrong.push('The website shows another name and no shared phone or email, so "belongs" is not supported.')
+          if (website.status === 'unclear' && linked && alike) wrong.push('The name fits, and a phone, an email or the address of their email leads to this site. So it is theirs: "belongs". Firms move and get new numbers, put such a difference in openQuestions.')
           if (website.status === 'other_business' && contact) wrong.push('The website shows the same phone or email as the entries, so "other_business" does not fit. A firm can move or use a brand name. Answer "belongs", or "unclear" when you doubt it, and put the difference in openQuestions.')
         }
         if (website && failed.has(host!) && !site && website.status !== 'down') wrong.push(`${host} could not be opened, so its status is "down".`)

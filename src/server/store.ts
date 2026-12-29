@@ -1,5 +1,5 @@
 import type { AnalystFindings, Evidence, FoundBusiness, LeadFacts, ScoreResult, SourceKind } from '../shared/types.ts'
-import { cleanEmail, findMatch, isWeakName, nameKey, type Known, type MatchResult } from '../core/match.ts'
+import { findMatch, isWeakName, nameKey, type Known, type MatchResult } from '../core/match.ts'
 import { districtInstalls, scoreBusiness } from '../core/score.ts'
 import { json, type Query } from './db.ts'
 import type { Ctx } from './llm.ts'
@@ -107,14 +107,15 @@ export async function businessesInArea(q: Query, state: string, districts: strin
 
 export interface Area { state: string; districts: string[] }
 
-/** Is this business on the portal's list of deactivated vendors? Compared by phone, email or full name. */
+/** Is this business on the portal's list of deactivated vendors? Only the same phone or email says so. The same name alone can be another firm, so it is a note, not a verdict. */
 export async function deactivatedInfo(q: Query, state: string, b: { name: string; phones: string[]; emails: string[] }) {
   const snaps = await q.rows<{ content: string }>(
     `SELECT content FROM snapshots WHERE source_key = 'pmsg_deactivated' AND split_part(label, '|', 1) = $1 ORDER BY fetched_at DESC LIMIT 1`, [state])
-  if (!snaps[0]) return { checked: false as const, hit: null }
-  const hit = parseDeactivated(snaps[0].content).find((d) =>
-    (d.phone && b.phones.includes(d.phone)) || (d.email && b.emails.includes(cleanEmail(d.email) ?? '')) || (!isWeakName(d.name) && nameKey(d.name) === nameKey(b.name)))
-  return { checked: true as const, hit: hit ? { reason: hit.reason, date: hit.date } : null }
+  if (!snaps[0]) return { checked: false as const, hit: null, namesake: null }
+  const list = parseDeactivated(snaps[0].content)
+  const hit = list.find((d) => (d.phone && b.phones.includes(d.phone)) || (d.email && b.emails.includes(d.email)))
+  const namesake = hit ? undefined : list.find((d) => !isWeakName(d.name) && nameKey(d.name) === nameKey(b.name))
+  return { checked: true as const, hit: hit ? { reason: hit.reason, date: hit.date } : null, namesake: namesake?.date ?? null }
 }
 
 /** Works out the score of one business for one goal and saves it. */
@@ -127,9 +128,10 @@ export async function rescore(q: Query, runId: number, area: Area, businessId: n
   const findings = lead?.findings ?? null
   const cleared = new Set(findings?.lookalikes.filter((l) => l.same !== 'unclear').map((l) => l.id))
   const evidence = await evidenceOf(q, businessId)
+  const off = await deactivatedInfo(q, area.state, b)
   const result = scoreBusiness({
     evidence, findings, askedDistricts: area.districts,
-    deactivated: (await deactivatedInfo(q, area.state, b)).hit,
+    deactivated: off.hit, namesakeOff: off.namesake,
     contactSharedWith: await names(b.shares_contact_with),
     looksLike: await names(b.looks_like.filter((id) => !cleared.has(id))),
   })

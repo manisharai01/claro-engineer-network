@@ -68,10 +68,20 @@ describe('trust score', () => {
 
   it('two businesses with nearly the same name and no shared phone go to a person', () => {
     const e = [portal(150, 5, 2000), udyam()]
-    expect(scoreBusiness(input(e)).verdict).toBe('verified')
-    const r = scoreBusiness(input(e, { looksLike: ['Test Solars'] }))
+    const checked = findings({ addressAgreement: 'same' })
+    expect(scoreBusiness(input(e, { findings: checked })).verdict).toBe('verified')
+    const r = scoreBusiness(input(e, { findings: checked, looksLike: ['Test Solars'] }))
     expect(r.verdict).toBe('needs_review')
     expect(flag(r, 'possible_duplicate')?.text).toContain('one business or two')
+  })
+
+  it('two sources that share only the name go to a person', () => {
+    const r = scoreBusiness(input([portal(150, 5, 2000), udyam()]))
+    expect(r.score).toBeGreaterThanOrEqual(60)
+    expect(r.verdict).toBe('needs_review')
+    expect(flag(r, 'same_name_only')?.text).toContain('share only the name')
+    // A shared phone is enough to know that both mean this business
+    expect(scoreBusiness(input([portal(150, 5, 2000), stateList()])).verdict).toBe('verified')
   })
 
   it('a website counts only when it really belongs to the business', () => {

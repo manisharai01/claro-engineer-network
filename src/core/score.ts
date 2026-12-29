@@ -13,6 +13,8 @@ export interface ScoreInput {
   askedDistricts: string[]
   /** Reason from the portal's deactivated list, if the business is on it. */
   deactivated: { reason: string; date: string } | null
+  /** The day another vendor with the same name was deactivated, one with a different phone and email. */
+  namesakeOff?: string | null
   /** Names of other businesses that use the same phone or email. */
   contactSharedWith: string[]
   /** Names of other businesses with nearly the same name. */
@@ -135,7 +137,7 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
     const elsewhere = usable.filter((e) => e.kind !== 'portal' && e.data.district && !sameDistrict(e.data.district, askedDistricts))
     const points = (websiteOk ? P.websiteLive : 0) + (local.length ? P.localPin : 0)
     const why = [
-      websiteOk ? 'own website works' : 'no working website found',
+      websiteOk ? 'own website works' : findings?.website?.status === 'unclear' ? 'a website was found, but it may not be theirs' : 'no working website found',
       local.length ? 'registered address is local' : elsewhere.length ? `based in ${uniq(elsewhere.map((e) => placeName(e.data.district!))).join(', ')}` : 'no local address found',
     ]
     parts.push({ key: 'presence', label: 'Reachable and local', points, max: P.max, why: why.join(', '), evidenceIds: ids([...local, ...usable.filter((e) => e.kind === 'website')]) })
@@ -181,6 +183,8 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
       text: `On the portal's list of deactivated vendors since ${input.deactivated.date} (${input.deactivated.reason}).`,
       serious: true,
     })
+  } else if (input.namesakeOff) {
+    flags.push({ code: 'deactivated_namesake', text: `A vendor with the same name was switched off on the portal on ${input.namesakeOff}. Phone and email are not the same, so it can be another business.`, serious: false })
   }
 
   let verdict: Verdict
@@ -188,8 +192,12 @@ export function scoreBusiness(input: ScoreInput): ScoreResult {
   else if (sources < S.minSources) {
     verdict = 'not_enough_evidence'
     flags.push({ code: 'one_source', text: sources === 1 ? 'Only one source knows this business.' : 'No source could be tied to this business.', serious: true })
-  } else if (flags.some((f) => f.serious) || score < S.verifiedFrom) verdict = 'needs_review'
-  else verdict = 'verified'
+  } else {
+    // Two firms can have the same name. Something else has to say that both sources mean this one.
+    const tied = contactSources.length > 1 || findings?.addressAgreement === 'same' || websiteOk
+    if (!tied) flags.push({ code: 'same_name_only', text: 'The sources share only the name. No phone, email or address shows that they mean the same business.', serious: true })
+    verdict = flags.some((f) => f.serious) || score < S.verifiedFrom ? 'needs_review' : 'verified'
+  }
 
   return { score, verdict, parts, flags, sources }
 }

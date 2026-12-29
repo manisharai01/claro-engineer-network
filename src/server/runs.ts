@@ -130,7 +130,7 @@ function spread<T>(items: T[], n: number): T[] {
   return Array.from({ length: n }, (_, i) => items[Math.floor((i * items.length) / n)]!)
 }
 
-const says = (e: Evidence) => `${e.sourceName}: ${[e.data.name, e.data.address].filter(Boolean).join(', ')}`
+const says = (e: Evidence) => `#${e.id} ${e.sourceName}: ${[e.data.name, e.data.address].filter(Boolean).join(', ')}`
 
 /** Picks AI outputs that a person compares with the source. The AI report is written from the result. */
 export async function pickHandChecks(db: Db, runId: number): Promise<number> {

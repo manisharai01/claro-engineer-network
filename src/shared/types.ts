@@ -54,8 +54,10 @@ export interface Flag {
     | 'address_differs'
     | 'contact_used_by_other'
     | 'deactivated'
+    | 'deactivated_namesake'
     | 'pin_outside'
     | 'one_source'
+    | 'same_name_only'
     | 'no_rating'
     | 'possible_duplicate'
   text: string

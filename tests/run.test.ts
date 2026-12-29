@@ -113,6 +113,7 @@ describe('what the program does not leave to the AI', () => {
         finish({}), // a known website was not opened
         { calls: [{ name: 'open_website', input: { url: 'www.hillpeak.in' } }] }, // this site exists only without www
         finish({ website: site, summary: 'Over 400 installations.' }), // the site shows the same phone, and 420 was rounded
+        finish({ website: { ...site, status: 'unclear' } }), // too careful: name and phone fit
         finish({ website: { ...site, status: 'belongs' } }),
       ][turn] as ReturnType<Script>).client.create(p)
     } } }
@@ -122,6 +123,7 @@ describe('what the program does not leave to the AI', () => {
     expect(refused).toMatch(/"https:\/\/hilpeak\.in" is not in the file/)
     expect(refused).toMatch(/Open hillpeak\.in first/)
     expect(refused).toMatch(/same phone or email as the entries/)
+    expect(refused).toMatch(/So it is theirs: "belongs"/)
     expect(refused).toMatch(/not in the file: 400\. Do not round, the file says 420/)
     const lead = await db.one<{ findings: { website: { status: string }; lookalikes: unknown[] } }>(`SELECT l.findings FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies'`)
     expect(lead!.findings).toMatchObject({ website: { status: 'belongs' }, lookalikes: [] })
@@ -304,3 +306,14 @@ describe('when things go wrong', () => {
   })
 
 })
+  it('another vendor with the same name on that list does not harm a business', async () => {
+    await addLookup(db)
+    await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label) VALUES ('pmsg_deactivated', $1, $2, 'h', 'hand', 'TELANGANA|')`,
+      [sourceByKey('pmsg_deactivated')!.url, '1\tHILLPEAK ENERGIES\t9111111111\tother@example.org\tState\tSNA (TELANGANA)\t31-03-2026\tStandard Deactivation'])
+    const id = await createRun(db, goal, 'Test')
+    await work({ db, ai: townAi(), net: town() }, id)
+    const l = await db.one<{ verdict: string; result: { flags: { code: string; serious: boolean }[] } }>(`SELECT l.* FROM leads l JOIN businesses b ON b.id = l.business_id WHERE b.name = 'Hillpeak Energies'`)
+    expect(l!.verdict).toBe('verified')
+    expect(l!.result.flags).toContainEqual(expect.objectContaining({ code: 'deactivated_namesake', serious: false }))
+  })
+
