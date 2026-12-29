@@ -2,11 +2,11 @@ import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { checkOffer } from '../core/limits.ts'
-import { ruleInWords, assignSegments } from '../core/segment.ts'
+import { ruleInWords } from '../core/segment.ts'
 import { DISTRICTS } from '../shared/districts.ts'
 import { POLICY } from '../shared/policy.ts'
-import type { AnalystFindings, ScoreResult, SegmentRule } from '../shared/types.ts'
-import { langCode, plannedSpend, textProblems } from './agents/campaign.ts'
+import type { AnalystFindings, ScoreResult } from '../shared/types.ts'
+import { groupsOf, langCode, plannedSpend, textProblems } from './agents/campaign.ts'
 import { isProof, resultsOf, type Results, type Suggestion } from './agents/learner.ts'
 import { COOKIE, login, makeSession, readSession, type Session } from './auth.ts'
 import * as C from './campaigns.ts'
@@ -174,8 +174,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     const id = num(c)
     const run = await db.one<RunRow>('SELECT * FROM runs WHERE id = $1', [id])
     if (!run?.plan) return c.json({ segments: [], campaigns: [], money: null })
-    const segments = await db.rows<{ id: number; name: string; rule: SegmentRule; reason: string }>('SELECT id, name, rule, reason FROM segments WHERE run_id = $1 ORDER BY position, id', [id])
-    const members = assignSegments(segments, await leadFacts(db, id, run.plan))
+    const groups = await groupsOf(db, id, await leadFacts(db, id, run.plan))
     const rows = await db.rows<C.CampaignRow & { created_at: Date }>('SELECT * FROM campaigns WHERE run_id = $1 ORDER BY segment_id, id', [id])
     const origin = new URL(c.req.url).origin
     const campaigns = await Promise.all(rows.map(async (k) => {
@@ -195,7 +194,7 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     }))
     const planned = await plannedSpend(db, id)
     return c.json({
-      segments: segments.map((s, i) => ({ id: s.id, name: s.name, reason: s.reason, rule: ruleInWords(s.rule), businesses: members[i]!.members.map((m) => ({ id: m.id, name: m.name, installs: m.installs, score: m.score })) })),
+      segments: groups.map((s) => ({ id: s.id, name: s.name, reason: s.reason, rule: ruleInWords(s.rule), businesses: s.members.map((m) => ({ id: m.id, name: m.name, installs: m.installs, score: m.score })) })),
       campaigns, money: { total: POLICY.offer.totalBudget, perEngineer: POLICY.offer.maxPerEngineer, planned, committed: await C.committedFor(db, id), reserved: campaigns.reduce((n, k) => n + k.members.reduce((x, m) => x + ((m as { reserved?: number }).reserved ?? 0), 0), 0) },
       language: run.plan.language, lang: langCode(run.plan.state),
     })

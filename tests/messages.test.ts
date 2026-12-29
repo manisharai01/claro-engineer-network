@@ -15,6 +15,7 @@ describe('message checks', () => {
     ['no sender', good.replace('Claro Energy', 'We'), 'who is writing'],
     ['fake urgency', good + ' Hurry, only today!', 'urgency'],
     ['promised income', good + ' Earn ₹200 per day.', 'income'],
+    ['a bonus that comes every month', good + ' You get monthly bonuses.', 'income'],
     ['guaranteed work', good + ' Guaranteed jobs.', 'income'],
     ['false link to the government', good + ' We are government approved.', 'government'],
     ['an amount that is not in the offer', good.replace('₹200', '₹500'), '₹500'],

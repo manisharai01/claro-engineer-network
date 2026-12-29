@@ -87,7 +87,7 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 
 ## Tests
 
-`npm test` runs 146 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, login and deletion.
+`npm test` runs 148 tests, also on every push: offer limits, score, matching, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, login and deletion.
 
 ## Put it online
 

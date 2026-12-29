@@ -2,10 +2,10 @@ import { z } from 'zod'
 import { BACK_TRANSLATE, campaignPrompt } from '../../../prompts/campaign.ts'
 import { checkOffer, describeOffer, maxMembersFor, rupees } from '../../core/limits.ts'
 import { lintClaims, lintMessage, lintPromises } from '../../core/lint.ts'
-import { assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
+import { applyRule, assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
 import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
 import { listOf, type CampaignText, type LeadFacts, type Messages, type OfferLine, type SegmentRule } from '../../shared/types.ts'
-import { json, type Query } from '../db.ts'
+import { json, type Db, type Query } from '../db.ts'
 import { askJson, runAgent, tool, type Ctx } from '../llm.ts'
 import { logStep } from '../log.ts'
 import { leadFacts } from '../store.ts'
@@ -81,7 +81,7 @@ export async function insertCampaign(ctx: Ctx, runId: number, language: string, 
   const money = checkOffer(c.offer, c.places, 0)
   return ctx.db.tx(async (q) => {
     const seg = segmentId ?? (await q.one<{ id: number }>(
-      `INSERT INTO segments (run_id, name, rule, reason, position) VALUES ($1, $2, $3::jsonb, $4, (SELECT count(*)::int FROM segments WHERE run_id = $1)) RETURNING id`,
+      `INSERT INTO segments (run_id, name, rule, reason, position) VALUES ($1, $2, $3::jsonb, $4, (SELECT COALESCE(max(position) + 1, 0)::int FROM segments WHERE run_id = $1)) RETURNING id`,
       [runId, c.segment.name, json(c.segment.rule), c.segment.reason]))!.id
     const row = await q.one<{ id: number }>(
       `INSERT INTO campaigns (run_id, segment_id, parent_id, angle, why_it_fits, offer, places, cost_per_engineer, max_spend, language, texts, back_translation)
@@ -92,13 +92,32 @@ export async function insertCampaign(ctx: Ctx, runId: number, language: string, 
   })
 }
 
+export interface Group { id: number; name: string; rule: SegmentRule; reason: string; members: LeadFacts[]; /** Of the approved campaign, when there is one. */ offer: OfferLine[] | null }
+
+/** The groups of a goal. Every business is in one of them only. A rejected group holds nobody back, its businesses can get a new campaign. */
+export async function groupsOf(db: Db, runId: number, leads: LeadFacts[]): Promise<Group[]> {
+  const all = await db.rows<Omit<Group, 'members'> & { live: boolean }>(
+    `SELECT s.id, s.name, s.rule, s.reason,
+       EXISTS (SELECT 1 FROM campaigns c WHERE c.segment_id = s.id AND c.status <> 'rejected') AS live,
+       (SELECT c.offer FROM campaigns c WHERE c.segment_id = s.id AND c.status = 'approved' ORDER BY c.id DESC LIMIT 1) AS offer
+     FROM segments s WHERE s.run_id = $1 ORDER BY s.position, s.id`, [runId])
+  const held = new Map(assignSegments(all.filter((s) => s.live), leads).map((g) => [g.segment.id, g.members]))
+  return all.map(({ live: _live, ...s }) => ({ ...s, members: held.get(s.id) ?? applyRule(s.rule, leads) }))
+}
+
 /** Groups the picked businesses and writes one campaign per group. Works until the checks pass. */
 export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []): Promise<number> {
   const runId = ctx.runId!
-  const leads = await leadFacts(ctx.db, runId, plan)
   const C = POLICY.campaign
-  if (leads.length < C.minSegmentSize * C.minSegments) {
-    await logStep(ctx.db, runId, { agent: 'campaign', action: 'finishes', status: 'warn', summary: `Only ${leads.length} businesses are picked. That is too few for ${C.minSegments} groups. Accept more businesses on the Leads page, then run this part again.` })
+  const picked = await leadFacts(ctx.db, runId, plan)
+  // Who has an approved campaign does not get a second one
+  const kept = (await groupsOf(ctx.db, runId, picked)).filter((g) => g.offer)
+  const invited = new Set(assignSegments(kept, picked).flatMap((g) => g.members.map((m) => m.id)))
+  const leads = picked.filter((l) => !invited.has(l.id))
+  const least = Math.max(1, C.minSegments - kept.length)
+  const most = Math.max(least, C.maxSegments - kept.length)
+  if (leads.length < C.minSegmentSize * least) {
+    await logStep(ctx.db, runId, { agent: 'campaign', action: 'finishes', status: 'warn', summary: `Only ${leads.length} businesses are picked${kept.length ? ' and have no approved campaign yet' : ''}. That is too few for ${least === 1 ? 'a new group' : `${least} groups`}. Accept more businesses on the Leads page, then run this part again.` })
     return 0
   }
   const lang = langCode(plan.state)
@@ -144,12 +163,12 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
       }),
       run: async (c) => {
         const problems: string[] = []
-        if (saved.length >= C.maxSegments) problems.push(`There are already ${C.maxSegments} segments. Call done.`)
+        if (saved.length >= most) problems.push(`There are already ${saved.length} segments. Call done.`)
         problems.push(...ruleErrors(c.rule))
         const members = problems.length ? [] : membersOf(c.rule)
         if (!problems.length && members.length < C.minSegmentSize) problems.push(`This segment has ${members.length} businesses, it needs ${C.minSegmentSize}.`)
         problems.push(...checkOffer(c.offer, c.places, await plannedSpend(ctx.db, runId)).errors)
-        const twin = saved.find((s) => s.offer === offerKey(c.offer))
+        const twin = [...kept.map((g) => ({ name: g.name, offer: offerKey(g.offer!) })), ...saved].find((s) => s.offer === offerKey(c.offer))
         if (twin) problems.push(`"${twin.name}" already has the same offer. A group of its own makes sense only when it needs something else. Choose the offer for what this group lacks, or group the businesses in another way.`)
         const texts: CampaignText = { english: c.english, regional: c.regional }
         problems.push(...textProblems(texts, lang, c.offer, null))
@@ -171,7 +190,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
       description: 'Ends the job when every segment has a saved campaign.',
       input: z.object({}),
       run: async () => {
-        if (saved.length < C.minSegments) throw new Error(`Only ${saved.length} campaign saved. At least ${C.minSegments} are needed.`)
+        if (saved.length < least) throw new Error(`Only ${saved.length} campaign saved. At least ${least} ${least === 1 ? 'is' : 'are'} needed.`)
         return 'ok'
       },
     }),
@@ -183,7 +202,7 @@ export async function planCampaigns(ctx: Ctx, plan: Plan, learned: string[] = []
     user: `Area: ${listOf(plan.districts)}, ${plan.state}
 All ${leads.length} picked businesses together: ${JSON.stringify(groupFacts(leads))}
 Each one:
-${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}`,
+${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rating || 'none'} (${l.ratingCount}), score ${l.score}, state list ${l.stateListed ? 'yes' : 'no'}, local address ${l.localAddress ? 'yes' : 'no'}, website ${l.hasWebsite ? 'yes' : 'no'}, company ${l.company ? 'yes' : 'no'}`).join('\n')}${learned.length ? `\n\nChanges a manager accepted after earlier campaigns. Follow them where they fit:\n${learned.map((x) => `- ${x}`).join('\n')}` : ''}${kept.length ? `\n\nThe manager already approved ${kept.map((g) => `"${g.name}" (${describeOffer(g.offer!)})`).join(' and ')}. These stay, and their businesses are not in the list above. Make ${least === most ? least : `${least} or ${most}`} new from the list, each with another offer.` : ''}`,
   })
   const left = leads.length - assignSegments(saved, leads).reduce((n, s) => n + s.members.length, 0)
   await logStep(ctx.db, runId, {

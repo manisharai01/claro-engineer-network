@@ -40,6 +40,9 @@ interface CampaignRow { id: number; run_id: number; segment_id: number; angle: s
 const load = (ctx: Ctx, id: number) => ctx.db.one<CampaignRow>(
   'SELECT c.id, c.run_id, c.segment_id, c.angle, c.why_it_fits, c.offer, c.places, c.language, c.texts, s.name FROM campaigns c JOIN segments s ON s.id = c.segment_id WHERE c.id = $1', [id])
 
+const outcome = (r: Results) => `Results: ${r.sent} sent, ${r.opened} opened, ${r.joined} joined, ${r.saidNo} said no, ${r.noReaction} did nothing.
+Reasons for saying no: ${Object.entries(r.reasons).map(([k, v]) => `${k} (${v})`).join(', ') || 'none given'}`
+
 const describe = (c: CampaignRow, r: Results) => `Campaign for "${c.name}"
 Angle: ${c.angle}
 Offer: ${describeOffer(c.offer)}
@@ -47,8 +50,7 @@ First message: ${c.texts.english.first}
 Follow-up: ${c.texts.english.followup}
 Languages: English and ${c.language}
 
-Results: ${r.sent} sent, ${r.opened} opened, ${r.joined} joined, ${r.saidNo} said no, ${r.noReaction} did nothing.
-Reasons for saying no: ${Object.entries(r.reasons).map(([k, v]) => `${k} (${v})`).join(', ') || 'none given'}`
+${outcome(r)}`
 
 export async function learn(ctx: Ctx, campaignId: number): Promise<{ id: number; results: Results; suggestions: Suggestion[] }> {
   const c = await load(ctx, campaignId)
@@ -96,11 +98,13 @@ export async function nextVersion(ctx: Ctx, plan: Plan, campaignId: number, pick
   if (!c) throw new Error('Campaign not found')
   const results = await resultsOf(ctx, campaignId)
   const lang = langCode(plan.state)
+  // The campaign in the form of the answer, so what nobody asked to change can stay as it is
+  const now: z.infer<typeof Next> = { angle: c.angle, whyItFits: c.why_it_fits, offer: c.offer, places: c.places, english: c.texts.english, regional: c.texts.regional }
   let hint = ''
   for (let attempt = 1; attempt <= 3; attempt++) {
     const n = await askJson(ctx, {
       agent: 'campaign', action: 'writes the next version', tier: 'smart', effort: 'medium', maxTokens: 12_000, schema: Next, system: systemPrompt,
-      user: `${describe(c, results)}\nRegional first message: ${c.texts.regional.first}\nRegional follow-up: ${c.texts.regional.followup}\nPlaces: ${c.places}\n\nWrite the next version of this one campaign for the same segment. The manager picked these changes:\n${picked.map((p) => `- ${p.change}: ${p.what}`).join('\n')}\nKeep everything else as it is. There are no tools and no segments here. Answer with this one campaign: angle, whyItFits, offer, places, english and regional, each of the two with first and followup.${hint}`,
+      user: `Campaign for "${c.name}", in English and ${c.language}:\n${JSON.stringify(now)}\n\n${outcome(results)}\n\nWrite the next version of this one campaign for the same segment. The manager picked these changes:\n${picked.map((p) => `- ${p.change}: ${p.what}`).join('\n')}\nKeep everything else as it is. There are no tools and no segments here. Answer with the whole campaign in the same form as above, every field filled.${hint}`,
       summary: (x) => `New draft for "${c.name}": ${(x as z.infer<typeof Next>).angle}`,
     })
     const texts: CampaignText = { english: n.english, regional: n.regional }

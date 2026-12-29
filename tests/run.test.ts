@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Db } from '../src/server/db.ts'
-import { createRun, work, type RunRow } from '../src/server/runs.ts'
+import { approve, reject } from '../src/server/campaigns.ts'
+import { createRun, redoCampaigns, work, type RunRow } from '../src/server/runs.ts'
 import { sourceByKey } from '../src/server/sources.ts'
+import { leadFacts } from '../src/server/store.ts'
+import { groupsOf } from '../src/server/agents/campaign.ts'
 import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
 import { ANALYST } from '../prompts/analyst.ts'
 import { fakeAi, newDb, systemOf, userOf, type Script } from './helpers/fakes.ts'
@@ -198,7 +201,41 @@ describe('when things go wrong', () => {
     expect((await run(id)).status).toBe('ready')
     expect((await db.one<{ n: number }>('SELECT count(*)::int AS n FROM campaigns'))!.n).toBe(0)
     expect((await db.one<{ n: number }>('SELECT count(*)::int AS n FROM leads WHERE chosen'))!.n).toBeGreaterThan(0)
-    expect((await log()).at(-1)).toMatchObject({ status: 'warn', summary: expect.stringContaining('no campaign yet') })
+    expect((await log()).at(-1)).toMatchObject({ status: 'warn', summary: expect.stringContaining('no new campaign yet') })
+  })
+
+  it('writes new campaigns only for businesses without an approved one', async () => {
+    await addLookup(db)
+    const id = await createRun(db, goal, 'Test')
+    await work({ db, ai: townAi(), net: town() }, id)
+    const groups = async () => groupsOf(db, id, await leadFacts(db, id, (await run(id)).plan!))
+    const names = (g?: { members: { name: string }[] }) => g!.members.map((m) => m.name)
+    const busy = names((await groups())[0])
+    expect(busy.length).toBeGreaterThan(2)
+    const first = (await db.one<{ id: number }>('SELECT id FROM campaigns ORDER BY id LIMIT 1'))!.id
+    await approve(db, first, 'Mani')
+
+    // The AI wants to invite the same busy firms with the same offer once more
+    const again = async () => {
+      const ai = townAi({ campaign: (_, turn) => ({ calls: [[campaignCall(), campaignCall(SMALL)][turn - 1] ?? { name: 'done', input: {} }] }) })
+      expect(await redoCampaigns(db, id)).toBe(true)
+      await work({ db, ai, net: town() }, id)
+      return userOf(ai.asked.find((p) => systemOf(p).startsWith('You plan how Claro Energy invites'))!)
+    }
+    const asked = await again()
+    expect(asked).toContain('The manager already approved "Busy firms"')
+    for (const n of busy) expect(asked).not.toContain(n)
+    expect((await log()).some((s) => /has 0 businesses.*already has the same offer/.test(s.summary))).toBe(true)
+    let now = await groups()
+    expect(now.map((g) => [g.name, !!g.offer])).toEqual([['Busy firms', true], ['Growing firms', false]])
+    expect(names(now[0])).toEqual(busy)
+
+    // Once that campaign is stopped, its businesses are free for a new one
+    await reject(db, first, 'Mani', 'We need a better offer')
+    expect(await again()).toContain(busy[0])
+    now = await groups()
+    expect(now.map((g) => g.name)).toEqual(['Busy firms', 'Busy firms', 'Growing firms'])
+    expect(names(now[1])).toEqual(busy)
   })
 
   it('two workers never do the same goal at the same time', async () => {

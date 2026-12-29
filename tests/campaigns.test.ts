@@ -254,6 +254,8 @@ describe('learning loop', () => {
     const ai = fakeAi((p) => (JSON.stringify(p.messages).includes('Language: Telugu') ? { json: BACK } : { json: { angle: 'Trust first', whyItFits: 'One said no.', offer: base.offer, places: 20, english: base.english, regional: base.regional } }))
     const next = await nextVersion({ db, ai, runId: 1 }, plan, id, [good], 'system')
     expect(await get(next)).toMatchObject({ status: 'draft', parent_id: id, angle: 'Trust first' })
+    // It gets the campaign in the form of its answer, so it can keep the rest
+    expect(userOf(ai.asked[0]!)).toContain('"whyItFits":"Because","offer":[{"qty":1,"item":"faster_payment"}')
   })
 
   it('shows the AI its own text when a next version needs a correction', async () => {

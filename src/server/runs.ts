@@ -78,7 +78,7 @@ export async function work({ db, ai, net = {} }: Deps, runId: number): Promise<v
       await next('done')
     }
     await db.rows(`UPDATE runs SET status = 'ready', finished_at = now(), lease_until = NULL WHERE id = $1`, [runId])
-    await logStep(db, runId, { agent: 'system', action: 'finishes', status: drafts === 0 ? 'warn' : 'ok', summary: drafts === 0 ? 'The leads are ready, but there is no campaign yet.' : 'Ready. Please check the leads and the campaign drafts. Nothing goes out without your approval.' })
+    await logStep(db, runId, { agent: 'system', action: 'finishes', status: drafts === 0 ? 'warn' : 'ok', summary: drafts === 0 ? 'The leads are ready, but there is no new campaign yet.' : 'Ready. Please check the leads and the campaign drafts. Nothing goes out without your approval.' })
   } catch (e) {
     const refused = e instanceof GoalRefused
     const message = refused || e instanceof BudgetError ? (e as Error).message : `Stopped while working on "${stage}": ${(e as Error).message}`

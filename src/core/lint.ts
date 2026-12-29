@@ -15,7 +15,7 @@ const SCRIPT: Record<string, RegExp> = {
 }
 
 const URGENCY = /\b(hurry|last chance|act now|only today|today only|limited (time|seats|period|offer)|ending soon|ends (today|soon|tonight)|don'?t miss|urgent(ly)?|immediately|before it'?s too late)\b/i
-const INCOME = /\b(guarantee[ds]?|assured|assure you|sure[- ]?shot)\b|\b(earn|income|make|profit)s?\b[^.\n]{0,30}(₹|rs\.?|inr|lakh|per (day|week|month)|every (day|week|month)|monthly|daily)|\bget rich\b|\b(double|triple) your\b|\bregular income\b|\bsteady income\b/i
+const INCOME = /\b(guarantee[ds]?|assured|assure you|sure[- ]?shot)\b|\b(earn|income|make|profit)s?\b[^.\n]{0,30}(₹|rs\.?|inr|lakh|per (day|week|month)|every (day|week|month)|monthly|daily)|\bget rich\b|\b(double|triple) your\b|\bregular income\b|\bsteady income\b|\b(monthly|weekly|daily|yearly) (bonus(es)?|rewards?|pay(ments?|outs?)?|salar(y|ies)|wages?|money)\b/i
 const AFFILIATION = /\b(government[- ](approved|backed|certified|partner)|govt\.?[- ](approved|backed|certified)|on behalf of (the )?(government|ministry|mnre|discom)|official partner of|mnre[- ]approved)\b/i
 
 /** Words that promise an item of the offer. */
