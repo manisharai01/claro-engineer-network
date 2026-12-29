@@ -5,8 +5,9 @@ import type { Db } from '../src/server/db.ts'
 import { sourceByKey } from '../src/server/sources.ts'
 import { runAgent, tool } from '../src/server/llm.ts'
 import { NotAllowed, parseRobots, readPage, slimHtml, SourceDown, type NetOptions } from '../src/server/tools/fetch.ts'
+import { pdfToPages } from '../src/server/tools/pdf.ts'
 import { districtFor } from '../src/server/tools/place.ts'
-import { fakeAi, fakeWeb, lastResults, newDb, userOf } from './helpers/fakes.ts'
+import { fakeAi, fakeWeb, lastResults, newDb, silent, tablePdf, userOf } from './helpers/fakes.ts'
 
 const list = sourceByKey('tgredco_2023')!
 const LIST = `[page 1]
@@ -27,6 +28,23 @@ describe('the words of a website', () => {
     expect(text).toContain('+919000000002')
     expect(text).toContain('sales@hillpeak.in')
     expect(text).not.toMatch(/33378901|33378902|someone@/)
+  })
+})
+
+describe('reading a PDF', () => {
+  it('keeps every firm on its own line: a wrapped address, a missing one, two phones in one cell', async () => {
+    const [page] = await pdfToPages(tablePdf([30, 120, 170, 110, 130], [
+      [['No.'], ['Name'], ['Address'], ['Phone'], ['Email']],
+      [['1'], ['Hillpeak Energies'], ['1-2-3 Lake Road, Opp. Old School,', 'Near Fort Gate,', 'Hanumakonda 506001'], ['9000000001'], ['info@hillpeak.in']],
+      [['2'], ['Lotus Bay Solar'], [], ['9000000002/9000000003'], ['lotusbay@example.in']],
+      [['3'], ['Copper Kite Power'], ['6-7 Mill Road,', 'Warangal 506002'], ['9000000004'], ['office@copperkite.in']],
+    ]))
+    expect(page!.split('\n')).toEqual([
+      'No. | Name | Address | Phone | Email',
+      '1 | Hillpeak Energies | 1-2-3 Lake Road, Opp. Old School, ~ Near Fort Gate, ~ Hanumakonda 506001 | 9000000001 | info@hillpeak.in',
+      '2 | Lotus Bay Solar | 9000000002/9000000003 | lotusbay@example.in',
+      '3 | Copper Kite Power | 6-7 Mill Road, ~ Warangal 506002 | 9000000004 | office@copperkite.in',
+    ])
   })
 })
 
@@ -124,7 +142,6 @@ describe('when a site has a problem', () => {
     expect(p).toMatchObject({ method: 'archive' })
     expect(p.url).toContain('web.archive.org')
   })
-  const silent = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }) }
   it('uses the file a person added when a site is closed to our server, without waiting twice', async () => {
     const url = 'https://closed.example.in/list.pdf'
     await db.rows(`INSERT INTO snapshots (source_key, url, content, hash, method, label, fetched_at) VALUES ('x', $1, 'The words of the saved file.', 'h', 'hand', 'TELANGANA|', '2026-12-20')`, [url])

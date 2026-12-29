@@ -54,9 +54,32 @@ export function fakeWeb(pages: Record<string, string | number | (() => string | 
   return { fetcher, pauseMs: 0, opened }
 }
 
+/** A site that never answers. */
+export const silent = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }) }
+
+const inPdf = (line: string) => `(${line.replace(/[()\\]/g, '\\$&')}) Tj`
+
 /** A real, very small PDF with these lines of text. */
-export function tinyPdf(lines: string[]): Uint8Array {
-  const words = `BT /F1 10 Tf 40 760 Td 14 TL ${lines.map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj T*`).join(' ')} ET`
+export const tinyPdf = (lines: string[]) => pdfOf(`BT /F1 10 Tf 40 760 Td 14 TL ${lines.map((l) => `${inPdf(l)} T*`).join(' ')} ET`)
+
+/** A PDF with a drawn table. Like in many vendor lists, the text of a cell stands at the bottom of its row. */
+export function tablePdf(widths: number[], rows: string[][][]): Uint8Array {
+  let words = ''
+  let y = 800
+  for (const cells of rows) {
+    const height = 12 * Math.max(...cells.map((lines) => lines.length)) + 4
+    let x = 20
+    y -= height
+    cells.forEach((lines, i) => {
+      words += `${x} ${y} ${widths[i]} ${height} re S\n`
+      lines.forEach((line, n) => { words += `BT /F1 8 Tf ${x + 3} ${y + 4 + 12 * (lines.length - 1 - n)} Td ${inPdf(line)} ET\n` })
+      x += widths[i]!
+    })
+  }
+  return pdfOf(words)
+}
+
+function pdfOf(words: string): Uint8Array {
   const parts = [
     '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
