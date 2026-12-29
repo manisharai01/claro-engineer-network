@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, post } from '../api.ts'
 import type { RunLine, SourceInfo } from '../types.ts'
-import { Button, day, go, Link, list, Loading, Pill, place, usd, useLoad } from '../ui.tsx'
+import { Button, day, go, Link, list, Loading, Notice, Pill, place, usd, useLoad } from '../ui.tsx'
 
 const EXAMPLES = [(d: string) => `Find 20 reliable solar installers near ${d} and get them to join us.`, (d: string) => `Find 15 experienced rooftop solar firms in ${d} district.`, (d: string) => `We need 10 dependable solar contractors around ${d}.`]
 
@@ -24,7 +24,9 @@ export default function Goals({ ready }: { ready: boolean }) {
         <h1><label htmlFor="goal">Who are we looking for?</label></h1>
         <textarea id="goal" rows={3} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={EXAMPLES[0]!('Warangal')} maxLength={400} />
         {data && <div className="chips" role="group" aria-label="Examples">{(places.length ? places : ['Warangal']).slice(0, 3).map((p, i) => EXAMPLES[i]!(p)).map((x) => <button key={x} type="button" className="chip" onClick={() => setGoal(x)}>{x}</button>)}</div>}
-        {data && <p className="muted small">{places.length ? `The vendor list of the national solar portal is saved for ${list(places)}. Other districts work too` : 'No vendor list of the national solar portal is saved yet. A goal works without it'}, but the AI can verify more when <Link to="/lookups">the list of the district is saved first</Link>. That takes about 3 minutes.</p>}
+        {data && (places.length
+          ? <p className="muted small">The vendor list of the national solar portal is saved for {list(places)}. For another district <Link to="/lookups">save its list first</Link>, which takes about 3 minutes. Without it no firm can reach “verified”, because only this list shows finished installations.</p>
+          : <Notice tone="warn">First <Link to="/lookups">save the vendor list of the district</Link> from the national solar portal, which takes about 3 minutes. Without it no firm can reach “verified”, because only this list shows finished installations.</Notice>)}
         <details>
           <summary>Test option: pretend a source is down</summary>
           <p className="muted small">Shows how the run recovers. It uses our last copy or the Internet Archive, and goes on without the source if neither exists.</p>

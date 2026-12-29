@@ -89,7 +89,9 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 
 ## Tests
 
-`npm test` runs 172 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
+`npm test` runs 176 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
+
+The Goa vendor list from the assignment was the check for the PDF reader: all 49 firms are read correctly, also with addresses over two or three lines, two phone numbers in one cell and five empty addresses. The automatic test uses a small invented list with the same difficulties, because real firms do not belong in the code.
 
 ## Put it online
 
@@ -108,7 +110,7 @@ The planner and the campaign manager use Claude Opus 5.6, which needs an account
 
 ## Known limits
 
-- PM Surya Ghar does not let programs in. A person opens the vendor list of a district, saves the page and gives the file to the Lookups page, which takes about 3 minutes. Without it a goal still runs, but fewer firms reach "verified".
+- PM Surya Ghar does not let programs in. A person opens the vendor list of a district, saves the page and gives the file to the Lookups page, which takes about 3 minutes. Without it a goal still runs, but no firm can reach "verified", because only this list shows finished installations.
 - The hosted app runs in the US, and the TGNPDCL site does not answer from there. Its PDF was added by hand on the Lookups page. On a laptop in India the program reads it by itself.
 - I found no official vendor list with contacts for Andhra Pradesh and Madhya Pradesh. Goals there use the Udyam register, company websites and hand lookups, so fewer firms reach "verified".
 - The Telugu, Hindi and Marathi texts were not read by a native speaker yet.

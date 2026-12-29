@@ -28,5 +28,5 @@ for (const f of files) {
   const part = f.replace(/\.(txt|html?|mhtml|pdf)$/, '').split('__')
   const [source, state] = part
   const { answer } = await send('/lookups', { source, state, district: part.length > 3 ? part[2] : '', day: part.at(-1), ...(f.endsWith('.pdf') ? { file: readFileSync(`lookups/${f}`, 'base64') } : { text: textOfFile(readFileSync(`lookups/${f}`, 'utf8')) }) }, cookie)
-  console.log(`${f}: ${answer.read} ${answer.unit}`)
+  console.log(`${f}: ${answer.read} ${answer.read === 1 ? answer.unit?.slice(0, -1) : answer.unit}`)
 }
