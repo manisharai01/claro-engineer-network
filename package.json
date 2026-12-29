@@ -9,6 +9,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "tsx --env-file=.env src/server/local.ts",
+    "local-ai": "tsx --env-file=.env scripts/local-ai.ts",
     "demo": "tsx tests/demo.ts",
     "lookups": "tsx --env-file=.env scripts/import-lookups.ts",
     "test": "vitest run",

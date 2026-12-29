@@ -18,12 +18,15 @@ npm run build
 npm start                 # http://localhost:3400
 ```
 
-Two other ways to look at it:
+Three ways to try it without a key:
 
 ```bash
-npm run demo              # the real screens with an invented town and a scripted AI, no key needed
-npm test                  # all tests, no key and no internet needed
+npm test                  # all tests, no internet needed
+npm run demo              # http://localhost:3401, the real screens with an invented town and a scripted AI
+npm run local-ai          # http://localhost:3400, real sources with a small model on your laptop
 ```
+
+The last one needs [Ollama](https://ollama.com) and `ollama pull qwen3.5:4b` once. It is free and good for trying every step, but slow, and a small model makes many mistakes. Its results are kept in a separate database.
 
 Hand lookups (see below) can be sent from files: `npm run lookups`, or `npm run lookups -- https://the-site` for the hosted app.
 

@@ -22,7 +22,7 @@ ${items.map(([k, v]) => `- ${k}: ${v.label}, ₹${v.unitCost}${v.maxQty > 1 ? `,
 Step 3, WhatsApp messages in English and ${language}: a first message and a follow-up for people who did not answer after 3 days.
 - Write like a person from a decent company: short, plain, polite, specific to this group. Write the ${language} text the way people in the trade speak it. Common English words like "solar" or "installation" may stay, in ${language} script or in English.
 - Start with {name}. Put {link} once, where the link goes. No other links, no phone numbers.
-- Say that Claro Energy is writing, with the name in English letters in both languages, why this business is contacted (it is on a public list of solar vendors), and what the offer is.
+- Say that Claro Energy is writing, with the name in English letters in both languages, why this business is contacted (it is on a public list of solar vendors), and what the offer is. Promise nothing that is not in the offer.
 - End with: reply STOP to opt out. Keep the word STOP in English in both languages.
 - The referral bonus is the only item that is money for the engineer. Name no other rupee amount: what a kit, a training or a faster payment costs Claro is not something they get.
 - No pressure ("hurry", "limited time"), no promise of work or income, no claim to be from or approved by the government.

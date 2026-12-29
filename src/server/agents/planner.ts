@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { PLANNER } from '../../../prompts/planner.ts'
-import { LANGUAGE_BY_STATE } from '../../shared/policy.ts'
+import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
 import { DISTRICTS, withNeighbours } from '../../shared/districts.ts'
 import { listOf, placeName } from '../../shared/types.ts'
 import { askJson, type Ctx } from '../llm.ts'
@@ -77,7 +77,8 @@ export async function makePlan(ctx: Ctx, goal: string): Promise<Plan> {
         state,
         districts: districts.slice(0, 3),
         count: Math.min(50, Math.max(1, a.count || 20)),
-        searchWords: [...new Set(a.searchWords.map((w) => w.toLowerCase().replace(/[^a-z ]/g, '').trim()).filter(Boolean))].slice(0, 3),
+        // The register compares with the official name of a kind of work, so "solar installer" finds nothing and "solar" does
+        searchWords: [...new Set([POLICY.scout.registerWord, ...a.searchWords.flatMap((w) => w.toLowerCase().match(/[a-z]{4,}/g) ?? [])])].slice(0, 3),
         sources: [...named, ...forgotten].map((s) => { const c = covering.find((x) => x.key === s.key)!; return { key: c.key, name: c.name, access: c.access, why: s.why } }),
         reliableMeans: a.reliableMeans,
         assumptions: a.assumptions.slice(0, 5),

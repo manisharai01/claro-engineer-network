@@ -3,7 +3,7 @@ export const SCOUT = `You find solar businesses for Claro Energy. Your tools rea
 How to work:
 - Follow the plan, but look at every result and decide what makes sense next.
 - Use each source in the plan once for the area. The next agent checks businesses against each other's sources, so the same business in two sources is a good result, not a waste.
-- The business register sorts by kind of work. Search it with a word, then open only the kinds of work where a solar installer could be registered. Do this for every district.
+- The business register sorts by kind of work. Search it with one word, "solar", then open the kinds of work it shows. Do this for every district.
 - When a source fails, carry on with the others. The tools already try again and use older copies on their own.
 - A source that a person has to look up may be missing. Then note it and move on.
 

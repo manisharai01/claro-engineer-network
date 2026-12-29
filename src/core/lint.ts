@@ -1,4 +1,4 @@
-import { POLICY } from '../shared/policy.ts'
+import { POLICY, type OfferItemKey } from '../shared/policy.ts'
 import type { OfferLine } from '../shared/types.ts'
 import { allowedAmounts, rupees } from './limits.ts'
 
@@ -17,6 +17,14 @@ const SCRIPT: Record<string, RegExp> = {
 const URGENCY = /\b(hurry|last chance|act now|only today|today only|limited (time|seats|period|offer)|ending soon|ends (today|soon|tonight)|don'?t miss|urgent(ly)?|immediately|before it'?s too late)\b/i
 const INCOME = /\b(guarantee[ds]?|assured|assure you|sure[- ]?shot)\b|\b(earn|income|make|profit)s?\b[^.\n]{0,30}(₹|rs\.?|inr|lakh|per (day|week|month)|every (day|week|month)|monthly|daily)|\bget rich\b|\b(double|triple) your\b|\bregular income\b|\bsteady income\b/i
 const AFFILIATION = /\b(government[- ](approved|backed|certified|partner)|govt\.?[- ](approved|backed|certified)|on behalf of (the )?(government|ministry|mnre|discom)|official partner of|mnre[- ]approved)\b/i
+
+/** Words that promise an item of the offer. */
+const PROMISES: Record<OfferItemKey, RegExp> = {
+  joining_kit: /\b(joining|starter|welcome|tool|safety) kit\b|\bkit\b|\bgloves\b|\bline tester\b|\bid card\b/i,
+  training: /\btraining\b|\bcertificate\b/i,
+  referral_bonus: /\breferral\b|\brefer\b|\bbonus\b/i,
+  faster_payment: /\b(faster|quick(er)?|earl(y|ier)|prompt) (payments?|pay|payouts?)\b|\b(paid|pay(ment)?s?)\b[^.\n]{0,40}\b(within|in)\b[^.\n]{0,16}\bdays?\b/i,
+}
 
 /** Telugu and Devanagari digits to 0-9, so amounts can be compared. */
 export const westernDigits = (s: string) =>
@@ -57,7 +65,7 @@ export function lintMessage({ text, lang, kind, offer }: LintInput): string[] {
   if (/https?:\/\/|www\./i.test(t)) errors.push('No other links in the message.')
   if (/(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/.test(westernDigits(t))) errors.push('No phone numbers in the message.')
 
-  errors.push(...lintClaims(t))
+  errors.push(...lintClaims(t), ...lintPromises(t, offer))
 
   const allowed = allowedAmounts(offer)
   for (const a of new Set(amountsIn(t))) {
@@ -70,6 +78,14 @@ export function lintMessage({ text, lang, kind, offer }: LintInput): string[] {
     if (letters && own / letters < 0.5) errors.push('Most of the text is not in the regional language.')
   }
   return errors
+}
+
+/** A message must not promise an item the offer does not have, for example after a manager removed one. Also used on the back-translation. */
+export function lintPromises(text: string, offer: OfferLine[]): string[] {
+  return (Object.keys(PROMISES) as OfferItemKey[]).flatMap((k) => {
+    const said = offer.some((o) => o.item === k && o.qty > 0) ? null : text.match(PROMISES[k])
+    return said ? [`It says "${said[0]}", but the offer has no ${POLICY.offerItems[k].label.toLowerCase()}. Change the text or the offer.`] : []
+  })
 }
 
 /** Claims that are not allowed in any language. Also used on the back-translation. */

@@ -48,7 +48,7 @@ const listPage = (xs: Vendor[]) => `[page 1]\n${xs.map(row).join('\n')}`
 const register = (xs: Vendor[]) => `<form><input type="hidden" name="__VIEWSTATE" value="x">
 <select name="ctl00$ContentPlaceHolder1$ddlPState"><option value="0">ALL</option><option value="36">31. TELANGANA / तेलंगाना</option></select>
 <select name="ctl00$ContentPlaceHolder1$ddlPDistrict"><option value="0">ALL</option><option value="720">HANUMAKONDA</option><option value="721">WARANGAL</option></select>
-<table><tr><td>35105</td><td>Electric power generation using solar energy</td><td><a href="SearchRegDetail.aspx?cod=35105&ty=2&si=36&di=720">${xs.length + 1}</a></td></tr></table></form>`
+<table><tr><td>56291</td><td>Activities of food service contractors</td><td><a href="SearchRegDetail.aspx?cod=56291&ty=2&si=36&di=720">3476</a></td></tr><tr><td>35105</td><td>Electric power generation using solar energy</td><td><a href="SearchRegDetail.aspx?cod=35105&ty=2&si=36&di=720">${xs.length + 1}</a></td></tr></table></form>`
 const registerRows = (xs: Vendor[]) => `<table id="example1"><tr><th>S.No</th><th>Enterprise Name</th><th>Address</th><th>District</th><th>PIN</th><th>Social Category</th><th>Gender</th></tr>
 ${[...xs.map((x) => [x.name.toUpperCase(), `${x.street.toUpperCase()}`, 'HANUMAKONDA', x.pin]), ['RAMESH KOTHAPALLI', '9-9-9 HOME STREET', 'HANUMAKONDA', '506001']]
   .map((c, i) => `<tr><td>${i + 1}</td>${c.map((y) => `<td>${y}</td>`).join('')}<td>SECRET-CATEGORY</td><td>SECRET-GENDER</td></tr>`).join('')}</table>`
@@ -76,6 +76,15 @@ const ENGLISH = {
   first: 'Hello {name}, this is Claro Energy. You are on a public list of solar vendors. Join our list for solar jobs in your district and get paid within 3 working days after a job is signed off. Details: {link}\nReply STOP to opt out.',
   followup: 'Hello {name}, Claro Energy again. If you are interested, you can look here: {link}\nReply STOP to opt out.',
 }
+// The offer for the small firms has other items, so the texts are others too
+const ENGLISH_SMALL = {
+  first: 'Hello {name}, this is Claro Energy. You are on a public list of solar vendors. Join our list for solar jobs in your district. You get a half-day training on subsidy paperwork and a joining kit. Details: {link}\nReply STOP to opt out.',
+  followup: ENGLISH.followup,
+}
+const TELUGU_SMALL = {
+  first: '{name} గారు, నమస్తే. మేము క్లారో ఎనర్జీ (Claro Energy) నుండి రాస్తున్నాము. మీ పేరు సోలార్ విక్రేతల ప్రభుత్వ జాబితాలో ఉంది. మా జాబితాలో చేరితే సగం రోజు శిక్షణ, జాయినింగ్ కిట్ ఇస్తాము. వివరాలు: {link}\nవద్దు అంటే STOP అని పంపండి.',
+  followup: TELUGU.followup,
+}
 export const BACK = { first: 'Hello {name}, we are writing from Claro Energy. Join the list for solar jobs. {link} Send STOP if you do not want this.', followup: 'Hello {name}, writing again from Claro Energy. {link} STOP.' }
 
 export const campaignCall = (over: Record<string, unknown> = {}) => ({
@@ -86,7 +95,7 @@ export const campaignCall = (over: Record<string, unknown> = {}) => ({
     whyItFits: 'These firms already have work. Waiting for money is their problem.', english: ENGLISH, regional: TELUGU, ...over,
   },
 })
-const SMALL = { segmentName: 'Growing firms', rule: { all: [{ field: 'installs', op: '<', value: 100 }] }, offer: [{ item: 'training', qty: 1 }, { item: 'joining_kit', qty: 1 }], places: 30 }
+const SMALL = { segmentName: 'Growing firms', rule: { all: [{ field: 'installs', op: '<', value: 100 }] }, segmentReason: 'They are new and need a good start.', angle: 'A good start: training and a kit.', whyItFits: 'These firms have finished few jobs. Paperwork and tools are what they lack.', offer: [{ item: 'training', qty: 1 }, { item: 'joining_kit', qty: 1 }], places: 30, english: ENGLISH_SMALL, regional: TELUGU_SMALL }
 
 export const PLAN = {
   ok: true, reason: null, state: 'Telangana', districts: ['Hanamkonda'], count: 8, searchWords: ['solar'],

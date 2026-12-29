@@ -19,6 +19,8 @@ describe('message checks', () => {
     ['false link to the government', good + ' We are government approved.', 'government'],
     ['an amount that is not in the offer', good.replace('₹200', '₹500'), '₹500'],
     ['what the kit costs us, as if it were money for them', good.replace('a joining kit', 'a joining kit worth ₹350'), '₹350 is not money'],
+    ['an item that is not in the offer', good + ' You also get a training.', 'the offer has no training session'],
+    ['a payment promise that is not in the offer', good + ' You get paid within 3 working days.', 'the offer has no faster payment'],
     ['the sender only in Telugu letters', good.replace('Claro Energy', 'క్లారో ఎనర్జీ'), 'English letters'],
     ['a phone number', good + ' Call 90000 00001.', 'phone'],
     ['another website', good + ' www.example.org', 'links'],

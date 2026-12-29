@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { BACK_TRANSLATE, campaignPrompt } from '../../../prompts/campaign.ts'
 import { checkOffer, describeOffer, maxMembersFor, rupees } from '../../core/limits.ts'
-import { lintClaims, lintMessage } from '../../core/lint.ts'
+import { lintClaims, lintMessage, lintPromises } from '../../core/lint.ts'
 import { applyRule, assignSegments, ruleErrors, ruleInWords } from '../../core/segment.ts'
 import { LANGUAGE_BY_STATE, POLICY } from '../../shared/policy.ts'
 import { listOf, type CampaignText, type LeadFacts, type Messages, type OfferLine, type SegmentRule } from '../../shared/types.ts'
@@ -43,8 +43,9 @@ export function textProblems(texts: CampaignText, lang: 'te' | 'hi' | 'mr', offe
   check('Regional message', texts.regional.first, lang, 'first')
   check('Regional follow-up', texts.regional.followup, lang, 'followup')
   if (back) {
-    lintClaims(back.first).forEach((e) => out.push(`Regional message, translated back: ${e}`))
-    lintClaims(back.followup).forEach((e) => out.push(`Regional follow-up, translated back: ${e}`))
+    const again = (label: string, text: string) => [...lintClaims(text), ...lintPromises(text, offer)].forEach((e) => out.push(`${label}, translated back: ${e}`))
+    again('Regional message', back.first)
+    again('Regional follow-up', back.followup)
   }
   return out
 }
@@ -180,7 +181,9 @@ ${leads.map((l) => `${l.name}: ${l.installs} installations here, rating ${l.rati
   const left = leads.length - assignSegments(saved, leads).reduce((n, s) => n + s.members.length, 0)
   await logStep(ctx.db, runId, {
     agent: 'campaign', action: 'finishes', status: ok ? 'ok' : 'warn',
-    summary: `${saved.length} campaign draft${saved.length === 1 ? '' : 's'} ready for approval. Nothing is sent before a person approves.${left ? ` ${left} picked businesses fit no segment.` : ''}`,
+    summary: saved.length
+      ? `${saved.length} campaign draft${saved.length === 1 ? '' : 's'} ready for approval. Nothing is sent before a person approves.${left ? ` ${left} picked businesses fit no segment.` : ''}`
+      : 'No campaign passed the checks. "Write the campaigns again" on the Campaigns page starts a new try, the leads stay as they are.',
   })
   return saved.length
 }

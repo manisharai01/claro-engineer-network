@@ -53,6 +53,7 @@ export async function work({ db, ai, net = {} }: Deps, runId: number): Promise<v
   const down = (run.options.pretendDown ?? []).map((k) => sourceByKey(k)).filter((s) => !!s).map((s) => new URL(s.url).hostname)
   const web: NetOptions = { ...net, pretendDown: [...(net.pretendDown ?? []), ...down] }
   let { stage, plan } = run
+  let drafts: number | null = null
   const next = async (to: Stage) => { stage = to; await db.rows('UPDATE runs SET stage = $2 WHERE id = $1', [runId, to]) }
 
   try {
@@ -73,11 +74,11 @@ export async function work({ db, ai, net = {} }: Deps, runId: number): Promise<v
       await next('campaign')
     }
     if (stage === 'campaign') {
-      await planCampaigns(ctx, plan, await lessons(ctx, plan.state))
+      drafts = await planCampaigns(ctx, plan, await lessons(ctx, plan.state))
       await next('done')
     }
     await db.rows(`UPDATE runs SET status = 'ready', finished_at = now(), lease_until = NULL WHERE id = $1`, [runId])
-    await logStep(db, runId, { agent: 'system', action: 'finishes', summary: 'Ready. Please check the leads and the campaign drafts. Nothing goes out without your approval.' })
+    await logStep(db, runId, { agent: 'system', action: 'finishes', status: drafts === 0 ? 'warn' : 'ok', summary: drafts === 0 ? 'The leads are ready, but there is no campaign yet.' : 'Ready. Please check the leads and the campaign drafts. Nothing goes out without your approval.' })
   } catch (e) {
     const refused = e instanceof GoalRefused
     const message = refused || e instanceof BudgetError ? (e as Error).message : `Stopped while working on "${stage}": ${(e as Error).message}`

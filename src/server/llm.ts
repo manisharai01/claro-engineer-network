@@ -45,8 +45,8 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig {
   return {
     client: { create: (p) => (local ? sdk.messages.create(p) : wholeAnswer(sdk, p)) },
     models: {
-      smart: env.MODEL_SMART || (local ? 'qwen3.5:9b' : 'claude-opus-5-6'),
-      fast: env.MODEL_FAST || (local ? 'qwen3.5:9b' : 'claude-haiku-5-5'),
+      smart: env.MODEL_SMART || (local ? 'qwen3.5:4b' : 'claude-opus-5-6'),
+      fast: env.MODEL_FAST || (local ? 'qwen3.5:4b' : 'claude-haiku-5-5'),
     },
     local: !!local,
     parallel: Number(env.AI_PARALLEL) || (local ? 1 : 4),

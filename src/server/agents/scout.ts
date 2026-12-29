@@ -87,17 +87,19 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
     }),
     tool({
       name: 'search_register',
-      description: 'Searches the Udyam business register in one district for kinds of work that contain a word. Returns the kinds of work with the number of businesses.',
+      description: 'Searches the Udyam business register in one district for kinds of work that contain a word. Returns the kinds of work about solar, with the number of businesses.',
       input: z.object({ district: z.string(), word: z.string() }),
       run: async (i) => {
         const s = planned('udyam', 'auto')
         const d = district(i.district)
         const t0 = Date.now()
-        const found = await searchRegister(plan.state, d, i.word, net)
-        used.add(jobName(s, d))
+        const all = await searchRegister(plan.state, d, i.word, net)
+        const found = all.filter((c) => POLICY.scout.registerWork.test(c.what))
         for (const c of found) codes.set(`${d}:${c.code}`, { ...c, district: d })
-        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${placeName(d)}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing found'}` })
-        return { kinds_of_work: found.map((c) => ({ code: c.code, what: c.what, businesses: c.count })) }
+        if (!found.length && i.word.trim().toLowerCase() === POLICY.scout.registerWord) used.add(jobName(s, d)) // there is nothing to open here
+        const other = all.length - found.length
+        await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'searches the register', url: sourceByKey('udyam')!.url, ms: Date.now() - t0, summary: `Udyam, "${i.word}" in ${placeName(d)}: ${found.map((c) => `${c.code} ${c.what.slice(0, 50)} (${c.count})`).join('; ') || 'nothing about solar found'}${other ? `. ${other} other kind${other > 1 ? 's' : ''} of work left out` : ''}` })
+        return { kinds_of_work: found.map((c) => ({ code: c.code, what: c.what, businesses: c.count })), ...(found.length ? {} : { note: `The register compares with the official name of a kind of work. Search for the one word "${POLICY.scout.registerWord}".` }) }
       },
     }),
     tool({
@@ -116,6 +118,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         records.forEach((r) => { r.district = d })
         // Only the kept columns are stored. The raw page also has social category and gender.
         const page = await keep(ctx, 'udyam', c.url, records.map((r) => r.quote).join('\n') || '(no rows)', 'auto')
+        used.add(jobName(udyam, d))
         const r = await saveRecords(ctx, { sourceKey: 'udyam', sourceName: udyam.name, kind: udyam.kind, url: c.url, method: 'auto', snapshotId: page.snapshotId, state: plan.state, records })
         await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'saves', url: c.url, summary: `Udyam ${i.code} in ${placeName(d)}: ${total} rows, ${personNames} left out because they are only a person's name. ${r.added} new, ${r.merged} already known` })
         return progress(r, { left_out_person_names: personNames })
@@ -129,7 +132,7 @@ export async function scout(ctx: Ctx, plan: Plan, net: NetOptions = {}): Promise
         const total = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
         if (skipped().length && !saidDone) {
           saidDone = true
-          throw new Error(`Not yet: ${listOf(skipped().map((j) => j.name))} ${skipped().length > 1 ? 'were' : 'was'} not tried. A second source is what makes a business checkable. Try, or call done again if that makes no sense.`)
+          throw new Error(`Not yet: ${listOf(skipped().map((j) => j.name))} ${skipped().length > 1 ? 'were' : 'was'} not used. A second source is what makes a business checkable. Try, or call done again if that makes no sense.`)
         }
         note = i.note
         await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'finishes', summary: `${total} businesses found in the area. ${i.note}` })
@@ -149,11 +152,18 @@ ${plan.sources.map((s) => `- ${s.key} (${s.access === 'auto' ? (sourceByKey(s.ke
   })
 
   // The model is allowed to be sloppy, the program is not: planned sources that were skipped are read now
-  for (const { source: s, district: d } of skipped()) {
+  const use = (name: string, input: Record<string, string>) => tools.find((t) => t.name === name)!.run(input as never)
+  for (const { source: s, district, name } of skipped()) {
     try {
-      if (s.type === 'pdf') await tools[0]!.run({ source: s.key } as never)
-      else if (s.access === 'hand') await tools[1]!.run({ source: s.key, district: d } as never)
-    } catch { /* already in the log */ }
+      if (s.type === 'pdf') await use('read_list', { source: s.key })
+      else if (s.access === 'hand') await use('use_hand_lookup', { source: s.key, district })
+      else {
+        await use('search_register', { district, word: POLICY.scout.registerWord })
+        for (const c of [...codes.values()].filter((x) => x.district === district)) await use('open_register', { district, code: c.code })
+      }
+    } catch (e) {
+      await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'reads what was left', status: 'warn', summary: `${name}: ${(e as Error).message}` })
+    }
   }
   const inArea = (await businessesInArea(ctx.db, plan.state, plan.districts)).length
   if (!finished) await logStep(ctx.db, ctx.runId, { agent: 'scout', action: 'finishes', status: 'warn', summary: `Stopped after ${POLICY.scout.maxAgentTurns} turns with ${inArea} businesses in the area.` })

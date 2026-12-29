@@ -50,6 +50,9 @@ export const POLICY = {
   scout: {
     targetBusinesses: 50,
     maxAgentTurns: 14,
+    /** Kinds of work in the business register that may be opened. "Food service contractors" are contractors too. */
+    registerWork: /solar|photovolt/i,
+    registerWord: 'solar',
   },
 
   /** Trust score, 100 points. Computed by code from saved evidence, never by the AI. */

@@ -17,10 +17,12 @@ const ctx = () => ({ db, ai: back, runId: 1 })
 
 async function draft(offer: OfferLine[] = [{ item: 'faster_payment', qty: 1 }, { item: 'referral_bonus', qty: 2 }], places = 20, parent: number | null = null): Promise<number> {
   const cost = offer.reduce((n, o) => n + POLICY.offerItems[o.item].unitCost * o.qty, 0)
+  // The text names the quick payment only when the offer has it
+  const english = offer.some((o) => o.item === 'faster_payment') ? base.english : { ...base.english, first: base.english.first.replace(/ and get paid within[^.]*/, '') }
   return (await db.one<{ id: number }>(
     `INSERT INTO campaigns (run_id, segment_id, parent_id, angle, why_it_fits, offer, places, cost_per_engineer, max_spend, language, texts, back_translation)
      VALUES (1, 1, $1, 'Money arrives faster', 'Because', $2::jsonb, $3, $4, $5, 'Telugu', $6::jsonb, $7::jsonb) RETURNING id`,
-    [parent, json(offer), places, cost, cost * places, json({ english: base.english, regional: base.regional }), json(BACK)]))!.id
+    [parent, json(offer), places, cost, cost * places, json({ english, regional: base.regional }), json(BACK)]))!.id
 }
 const get = async (id: number) => (await db.one<CampaignRow>('SELECT * FROM campaigns WHERE id = $1', [id]))!
 const tokenOf = async (id: number) => (await db.one<{ token: string }>('SELECT token FROM testers WHERE id = $1', [id]))!.token
@@ -93,6 +95,19 @@ describe('approval and the money limits', () => {
     const problems = await edit(ctx(), id, 'Mani', EditForm.parse({ angle: 'Same angle', offer: (await get(id)).offer, places: 20, texts }))
     expect(problems.join(' ')).toContain('promised income')
     await expect(approve(db, id, 'Mani')).rejects.toThrow('Cannot be approved yet')
+  })
+
+  it('a text that still promises an item the manager took out cannot be approved', async () => {
+    const id = await draft()
+    const form = { angle: 'Same angle', places: 20, texts: { english: base.english, regional: base.regional } }
+    const problems = await edit(ctx(), id, 'Mani', EditForm.parse({ ...form, offer: [{ item: 'referral_bonus', qty: 2 }] }))
+    expect(problems.join(' ')).toContain('"paid within 3 working days", but the offer has no faster payment')
+    await expect(approve(db, id, 'Mani')).rejects.toThrow('Cannot be approved yet')
+    // The same promise is found when only the regional text makes it
+    const plain = { ...base.english, first: base.english.first.replace(/ and get paid within[^.]*/, '') }
+    const says = fakeAi(() => ({ json: { ...BACK, first: BACK.first.replace('{link}', 'You are paid in 3 days. {link}') } }))
+    const again = await edit({ db, ai: says, runId: 1 }, id, 'Mani', EditForm.parse({ ...form, offer: [{ item: 'referral_bonus', qty: 2 }], texts: { english: plain, regional: { ...base.regional, first: base.regional.first + ' ' } } }))
+    expect(again.join(' ')).toContain('Regional message, translated back: It says')
   })
 
   it('a new version replaces the old one', async () => {

@@ -5,7 +5,7 @@ import { sourceByKey } from '../src/server/sources.ts'
 import { GoalRefused, makePlan } from '../src/server/agents/planner.ts'
 import { ANALYST } from '../prompts/analyst.ts'
 import { fakeAi, newDb, systemOf, userOf, type Script } from './helpers/fakes.ts'
-import { addLookup, PLAN, portalText, town, townAi, VENDORS } from './helpers/town.ts'
+import { addLookup, campaignCall, PLAN, portalText, town, townAi, VENDORS } from './helpers/town.ts'
 
 let db: Db
 beforeEach(async () => { db = await newDb() })
@@ -68,6 +68,19 @@ describe('what the program does not leave to the AI', () => {
     expect(steps.find((s) => s.status === 'warn' && s.summary.startsWith('done: Not yet'))!.summary).toMatch(/pmsuryaghar for HANUMAKONDA/)
     expect(steps.filter((s) => s.action === 'uses a hand lookup').map((s) => s.summary).join(' ')).toMatch(/Warangal: 5 vendors.*Hanumakonda: 5 vendors/)
     expect((await db.one<{ n: number }>(`SELECT count(DISTINCT business_id)::int AS n FROM evidence WHERE source_key = 'pmsuryaghar'`))!.n).toBe(VENDORS.length)
+  })
+
+  it('opens only solar work in the register, and does it itself when the scout did not', async () => {
+    const id = await createRun(db, goal, 'Test')
+    const scout: Script = (_, turn) => ({ calls: [turn === 1 ? { name: 'search_register', input: { district: 'Hanumakonda', word: 'contractor' } }
+      : turn === 2 ? { name: 'open_register', input: { district: 'Hanumakonda', code: '56291' } } : { name: 'done', input: { note: 'Enough.' } }] })
+    const web = town()
+    await work({ db, ai: townAi({ scout }), net: web }, id)
+    const steps = await log()
+    expect(steps.find((s) => s.action === 'searches the register')!.summary).toMatch(/35105 .*1 other kind of work left out/)
+    expect(steps.some((s) => s.status === 'warn' && s.summary.startsWith('open_register: Search the register'))).toBe(true)
+    expect(web.opened.filter((u) => u.includes('SearchRegDetail')).map((u) => new URL(u).searchParams.get('cod'))).toEqual(['35105'])
+    expect((await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM evidence WHERE source_key = 'udyam'`))!.n).toBe(VENDORS.filter((v) => v.register).length)
   })
 
   it('only lets the analyst open addresses from the entries, and compares the phone itself', async () => {
@@ -165,6 +178,17 @@ describe('when things go wrong', () => {
     await work({ db, ai: townAi(), net: town() }, id)
     expect((await run(id)).status).toBe('ready')
     expect((await log()).filter((s) => s.agent === 'planner' && s.action === 'makes a plan')).toHaveLength(1)
+  })
+
+  it('keeps the leads and says so when no campaign passes the checks', async () => {
+    await addLookup(db)
+    const id = await createRun(db, goal, 'Test')
+    const pushy: Script = () => ({ calls: [campaignCall({ english: { first: 'Hurry {name}, earn ₹5,000 per day! {link}', followup: 'Last chance {name}! {link}' } })] })
+    await work({ db, ai: townAi({ campaign: pushy }), net: town() }, id)
+    expect((await run(id)).status).toBe('ready')
+    expect((await db.one<{ n: number }>('SELECT count(*)::int AS n FROM campaigns'))!.n).toBe(0)
+    expect((await db.one<{ n: number }>('SELECT count(*)::int AS n FROM leads WHERE chosen'))!.n).toBeGreaterThan(0)
+    expect((await log()).at(-1)).toMatchObject({ status: 'warn', summary: expect.stringContaining('no campaign yet') })
   })
 
   it('two workers never do the same goal at the same time', async () => {
