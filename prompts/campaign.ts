@@ -26,7 +26,7 @@ Step 3, WhatsApp messages in English and ${language}: a first message and a foll
 - Say that Claro Energy is writing, with the name in English letters in both languages, why this business is contacted (it is on a public list of solar vendors), and what the offer is. Promise nothing that is not in the offer.
 - End with: reply STOP to opt out. Keep the word STOP in English in both languages.
 - The referral bonus is the only item that is money for the engineer. Name no other rupee amount: what a kit, a training or a faster payment costs Claro is not something they get.
-- No pressure ("hurry", "limited time"), no promise of work or income, no claim to be from or approved by the government.
+- No pressure ("hurry", "limited time", "only 3 places left"), no promise of work or income, no claim to be from or approved by the government.
 - First message up to ${POLICY.campaign.message.maxChars} characters, follow-up up to ${POLICY.campaign.message.followupMaxChars}.
 
 Save each campaign with save_campaign. It checks limits and wording. When it reports a problem, fix that and save again. It also shows how your ${language} text reads in English: when that is not what you meant, save the campaign once more under the same segment name, the new version takes its place. Call done when every segment has a saved campaign.`

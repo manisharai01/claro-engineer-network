@@ -221,7 +221,7 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     await call(`/join/${token}/open`, { body: {} })
     const joined = await call(`/join/${token}`, { body: { name: 'Asha Verma', phone: '9000000077', kind: 'contractor', district: 'WARANGAL', years: 3, skills: ['rooftop'], consent: true, consentText: TEXT.te.consent, showOnBoard: true } })
     const board = await call(`/board/${joined.json.code}`)
-    expect(board.json).toMatchObject({ district: 'WARANGAL', me: { points: 70, name: 'Asha V.' } })
+    expect(board.json).toMatchObject({ district: 'WARANGAL', me: { points: 70, name: 'Asha' } })
     expect(board.text).not.toContain('9000000077')
 
     // Back to the manager: the AI learns from it and writes a draft, not a sent campaign

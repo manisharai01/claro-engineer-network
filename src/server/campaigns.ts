@@ -250,10 +250,10 @@ export async function decline(db: Db, tok: string, reason: (typeof REASONS)[numb
 
 /* ---------- Leaderboard ---------- */
 
-/** "Ravi Kumar Naidu" is shown as "Ravi K." */
+/** The consent is for the first name only. "Ravi Kumar" and "K. Ravi Kumar" are both shown as "Ravi". */
 export function shownName(name: string): string {
-  const [first, second] = name.trim().split(/\s+/)
-  return second ? `${first} ${second[0]!.toUpperCase()}.` : first!
+  const words = name.split(/[\s.]+/).filter(Boolean)
+  return words.find((w) => (w.match(/\p{L}/gu)?.length ?? 0) > 1) ?? words[0] ?? name
 }
 export const levelOf = (points: number) => POLICY.levels.find((l) => points >= l.from)!
 

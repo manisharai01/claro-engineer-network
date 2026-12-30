@@ -185,7 +185,8 @@ describe('leaderboard', () => {
     expect(b.list).toHaveLength(1)
     expect(b.others).toBe(1)
     expect(JSON.stringify(b)).not.toMatch(/90000|Ravi|Verma/)
-    expect(shownName('Ravi Kumar Naidu')).toBe('Ravi K.')
+    // The consent is for the first name only
+    for (const [name, shown] of [['Ravi Kumar Naidu', 'Ravi'], ['K. Ravi Kumar', 'Ravi'], ['K.Ravi', 'Ravi'], ['Om Prakash', 'Om'], ['Asha', 'Asha'], ['కె. రవి కుమార్', 'రవి'], ['K.', 'K']]) expect(shownName(name!), name).toBe(shown)
   })
 
   it('a wrong code from a friend is said aloud, and takes no place', async () => {

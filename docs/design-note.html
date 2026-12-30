@@ -19,7 +19,7 @@
 <h2>2. Decisions I made</h2>
 <ul>
 <li><strong>"Reliable" means two independent sources and finished work nearby.</strong> A good rating alone is not enough.</li>
-<li><strong>"Near Warangal" means Warangal and Hanumakonda.</strong> They were one district until 2021 and many addresses still mix them.</li>
+<li><strong>"Near Warangal" means Warangal and Hanumakonda.</strong> They were one district until 2016, the borders changed again in 2021, and many addresses still mix them.</li>
 <li><strong>Official lists first.</strong> The PM Surya Ghar vendor list, the TGREDCO and TGNPDCL lists and the Udyam register say who approved or registered a firm, and anybody can open them. I left out Google Places, IndiaMART and Justdial because of their rules on copying and storing.</li>
 <li><strong>One source is read by a person.</strong> PM Surya Ghar does not let programs in, but only this list shows finished installations per district. A person opens the page and saves it, and the evidence says "looked up by hand".</li>
 <li><strong>₹50,000 is the budget of one goal.</strong> It is one setting if Claro wants one budget for everything.</li>
@@ -32,7 +32,7 @@
 <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8z" fill="#5a6a62"/></marker></defs>
 <g fill="none" stroke="#5a6a62" stroke-width="1.3" marker-end="url(#a)">
 <path d="M92 40h20"/><path d="M202 40h20"/><path d="M312 40h20"/><path d="M422 40h20"/><path d="M532 40h20"/>
-<path d="M607 62v30"/><path d="M552 114h-20"/><path d="M442 114h-20"/><path d="M332 114h-20"/><path d="M222 114h-20"/><path d="M157 92V64"/>
+<path d="M607 62v30"/><path d="M552 114h-20"/><path d="M442 114h-20"/><path d="M332 114h-20"/><path d="M222 114h-20"/><path d="M157 136v17h450v-15"/>
 <path d="M662 40h40v126" stroke-dasharray="4 3"/>
 </g>
 <g font-size="11" text-anchor="middle">
@@ -44,7 +44,7 @@
 <text x="487" y="111" font-weight="600">Approval</text><text x="487" y="125" font-size="9">by a person</text><text x="377" y="111">Join page</text><text x="377" y="125" font-size="9">phone, 4 languages</text><text x="267" y="111">Leaderboard</text><text x="267" y="125" font-size="9">points, benefits</text>
 <text x="360" y="188" font-weight="600">Postgres</text><text x="360" y="203" font-size="9.5">firms · evidence with source link, quote and saved copy · every step with its cost · campaigns, budget and decisions · members and consent</text><text x="360" y="218" font-size="9.5">The database refuses more than ₹50,000 or ₹1,000 per engineer, even if the code has a mistake</text></g>
 <g fill="#fff"><text x="157" y="37">Planner</text><text x="157" y="51" font-size="9">Opus 5.6</text><text x="267" y="37">Scout</text><text x="267" y="51" font-size="9">Haiku 5.5, tools</text><text x="377" y="37">Reader</text><text x="377" y="51" font-size="9">Haiku 5.5, no tools</text><text x="487" y="37">Analyst</text><text x="487" y="51" font-size="9">Haiku 5.5, tools</text><text x="607" y="111">Campaign manager</text><text x="607" y="125" font-size="9">Opus 5.6 + translator</text><text x="157" y="111">Learner</text><text x="157" y="125" font-size="9">Opus 5.6</text></g>
-<text x="166" y="81" font-size="9" text-anchor="start" fill="#5a6a62">accepted lessons go into the next goal</text><text x="696" y="152" font-size="9" text-anchor="end" fill="#5a6a62">every step is saved</text>
+<text x="382" y="148" font-size="9" text-anchor="middle" fill="#5a6a62">accepted lessons go into the next campaigns</text><text x="696" y="162" font-size="9" text-anchor="end" fill="#5a6a62">every step is saved</text>
 </g>
 </svg>
 </figure>
@@ -53,13 +53,13 @@
 <h2>4. AI design</h2>
 <p><strong>Why several agents and not one?</strong></p>
 <ul>
-<li><strong>Safety.</strong> The reader sees text from the web, so it has no tools. The scout and the analyst have tools, so they never see raw web text. A page that says "ignore your instructions" can do nothing.</li>
+<li><strong>Safety.</strong> The reader sees text from the web, so it has no tools. The scout and the analyst have tools, so they never see a whole page, only single fields and the titles of search results. A page that says "ignore your instructions" cannot send, pay or approve anything, because no tool can do that.</li>
 <li><strong>Cost.</strong> A cheap model reads many pages. The strong model only plans and writes.</li>
 <li><strong>Testing.</strong> I can test each one alone and see in the log who made a mistake.</li>
 </ul>
-<p><strong>What checks the AI?</strong> A name, phone, email or address that is not on the page is thrown away. A number in a summary must be in the evidence. Messages with false urgency, promised income, a promise that is not in the offer, no opt-out or a wrong amount cannot be approved. Regional text is translated back by a second call, so the manager sees what it says.</p>
+<p><strong>What checks the AI?</strong> A name, phone, email or address that is not on the page is thrown away. A number in a summary must be in the evidence. Messages with typical words of false urgency or promised income, a promise that is not in the offer, no opt-out or a wrong amount cannot be approved. Regional text is translated back by a second call, so the manager sees what it says.</p>
 <p><strong>What stays away from the AI?</strong> The trust score, the money limits, the approval and the sending.</p>
-<p><strong>What if something fails?</strong> It tries again, then uses our last copy, then the Internet Archive, and at the end it asks a person. The TGNPDCL site, for example, does not answer our server in the US, so I added its PDF by hand. If the worker stops, the goal goes on from the last finished step and pays nothing twice. Spending stops at $0.75 per goal.</p>
+<p><strong>What if something fails?</strong> It tries again, then uses our last copy, then the Internet Archive, and at the end it asks a person. The TGNPDCL site, for example, does not answer our server in the US, so I added its PDF by hand. If the worker stops, the goal goes on from the last finished stage. Lists and firms that are done are not paid twice. Spending stops at $0.75 per goal.</p>
 
 <table>
 <tr><th style="width:28%">Trust score, 100 points</th><th style="width:9%">Points</th><th>Where it comes from</th></tr>
@@ -69,14 +69,14 @@
 <tr><td>Customer rating</td><td>15</td><td>Rating, and how many people gave one</td></tr>
 <tr><td>Can be reached, is local</td><td>10</td><td>Working website, registered address in the district</td></tr>
 </table>
-<p>"Verified" needs 60 points, no serious mismatch, and two sources that share more than the name. The national portal has to be one of them when its installations count. I added this last rule after goal 2 in the app, which verified 15 firms. Goal 3, with this rule, verified 18. Everything else is "needs review" or "not enough evidence". The system never calls a firm a fraud, it shows the mismatch and the links.</p>
+<p>"Verified" needs 60 points, no serious mismatch, and two sources that share more than the name. The national portal has to be one of them when its installations count. I added this last rule after goal 2 in the app, which verified 15 firms. Goal 3 had the same rule, but 20 web searches instead of 10. It found the websites of three more firms and verified 18. Everything else is "needs review" or "not enough evidence". The system never calls a firm a fraud, it shows the mismatch and the links.</p>
 
 <h2>5. What I cut, and why</h2>
 <ul>
-<li><strong>Depth in the other three states.</strong> Goals work there, but I found no official list with contacts for Andhra Pradesh and Madhya Pradesh, so fewer firms reach "verified". One district done well shows more than four done badly.</li>
+<li><strong>Depth in the other three states.</strong> The same code covers them, but I found no state list with contacts for Andhra Pradesh and Madhya Pradesh, so fewer firms reach "verified". One area done well shows more than four states done badly.</li>
 <li><strong>GST check.</strong> The search has a CAPTCHA. With a licensed API it would be one more source.</li>
 <li><strong>Phone check by OTP on the join page.</strong> It costs money per message and testers do not need it. Before real use it is a must.</li>
-<li><strong>Public referral links.</strong> They invite spam. A friend's code does the same job for now.</li>
+<li><strong>Public referral links.</strong> They invite spam. For now the team gives each person their own link, and a friend's code brings the friend points.</li>
 <li><strong>Automatic sending and polished design.</strong> You said they are not needed.</li>
 </ul>
 
@@ -95,7 +95,7 @@
 <li><strong>Data.</strong> Ask MNRE and the state agencies for a data feed and use a licensed GST API. Looking up by hand is fine for ten districts, not for all.</li>
 <li><strong>Work.</strong> One job per district and source in a queue, many side by side. A document that did not change costs nothing, this works today.</li>
 <li><strong>Matching.</strong> Today a new record is compared with every firm in the state. For one lakh I would first look up phone, email and name plus pin code with an index, and compare only those few.</li>
-<li><strong>AI cost.</strong> The rules score everybody for free. The AI checks only the firms a goal needs, and again when the evidence is older than 90 days.</li>
+<li><strong>AI cost.</strong> The rules score everybody for free. The AI checks only the firms a goal needs, and would check again when the evidence is older than 90 days.</li>
 <li><strong>Storage.</strong> Postgres is enough for one lakh firms and about five lakh pieces of evidence. Saved pages move to file storage.</li>
 <li><strong>People.</strong> A review list for each district manager, a native speaker who approves regional texts, and one stop list for all campaigns.</li>
 <li><strong>Learning.</strong> A change counts as proven only after at least 30 people saw each version. Below that the app calls it a hint.</li>
