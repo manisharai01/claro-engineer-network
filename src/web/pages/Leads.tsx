@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, post } from '../api.ts'
-import type { Lead } from '../types.ts'
+import type { EvidenceInfo, Lead, Mistake } from '../types.ts'
 import { Button, day, Loading, Notice, Out, Pill, place, useLoad } from '../ui.tsx'
 import { WhatHelps } from '../WhatHelps.tsx'
 
@@ -8,15 +8,20 @@ const VERDICT = { verified: ['good', 'Verified'], needs_review: ['warn', 'Needs 
 const MATCH: Record<string, string> = { first: 'first record', phone: 'same phone', email: 'same email', name: 'same name', ai: 'tied by the AI' }
 const METHOD = { auto: 'read by the program', hand: 'looked up by hand', archive: 'from the Internet Archive' }
 
+const Mistakes = ({ list }: { list: Mistake[] }) => list.map((m) => <Notice key={m.id} tone="warn"><strong>{m.verdict === 'wrong' ? 'There is a mistake here.' : 'This could not be decided.'}</strong> {m.note ?? 'Found in the hand check.'}</Notice>)
+
 function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: () => Promise<void> }) {
   const [note, setNote] = useState(l.review_note ?? '')
   const site = l.findings?.website
   const ownSite = site?.status === 'belongs'
   const siteNote = site?.unreadable ? 'our program sees only its title, so it does not count yet' : !ownSite && 'may not be theirs, so it does not count'
+  const about = (...kinds: string[]) => l.mistakes.filter((m) => kinds.includes(m.kind))
+  const inRecord = (e: EvidenceInfo) => about('Record read from a page').filter((m) => m.subject === e.name && m.url === e.url)
   const review = (review: 'accepted' | 'rejected' | null) => async () => { await post(`/runs/${runId}/leads/${l.id}/review`, { review, note }); await done() }
   return (
     <div className="lead-details">
       {l.findings?.summary && <p className="summary">{l.findings.summary}</p>}
+      <Mistakes list={about('Summary', 'Same business or not')} />
       {l.result.flags.map((f) => <Notice key={f.code} tone={f.serious ? 'warn' : 'info'}>{f.text}</Notice>)}
       <div className="two">
         <section>
@@ -27,6 +32,7 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
               <span className="pts">{p.points}{p.max > 0 && <span className="muted">/{p.max}</span>}</span></li>
           ))}</ul>
           {l.findings && <p className="small muted">Addresses: {l.findings.addressReason}{l.findings.website && <> Website: {l.findings.website.reason}</>}</p>}
+          <Mistakes list={about('Address comparison', 'Website')} />
           {!!l.findings?.openQuestions.length && <><h3>Still open</h3><ul>{l.findings.openQuestions.map((q) => <li key={q}>{q}</li>)}</ul></>}
         </section>
         <section>
@@ -36,6 +42,7 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
               <span className="muted small">#{e.id}</span> <Out href={e.url}>{e.kind === 'website' && !ownSite ? 'Website found' : e.source}</Out> <span className="muted small">{METHOD[e.method]}, {day(e.seenAt)} · {(e.kind === 'website' && siteNote) || (MATCH[e.matchedBy] ?? e.matchedBy)}</span>
               <blockquote>{e.quote}</blockquote>
               {e.snapshotId && <a className="small" href={`/saved/${e.snapshotId}${e.kind === 'website' ? '' : `?name=${encodeURIComponent(e.name)}`}`} target="_blank" rel="noreferrer">our saved copy</a>}
+              <Mistakes list={inRecord(e)} />
             </li>
           ))}</ul>
           <p className="small muted">{[l.phones.length && `Phone ${l.phones.join(', ')}`, l.emails.length && `email ${l.emails.join(', ')}`].filter(Boolean).join(' · ') || 'No phone or email in any source.'}</p>

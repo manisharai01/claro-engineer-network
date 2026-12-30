@@ -292,6 +292,27 @@ describe('small things that must not go wrong', () => {
     expect((await call('/runs/2/checks', { cookie })).json.elsewhere).toEqual([{ goal: 1, checked: 2, right: 1 }])
     expect((await call('/runs/1/checks', { cookie })).json.elsewhere).toEqual([])
   })
+  it('shows a mistake from the hand check on the page of that firm, and nowhere else', async () => {
+    const cookie = await loginAs('review-test')
+    await addLookup(db)
+    await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda' } })
+    await busy
+    const checks = (await call('/runs/1/checks', { cookie })).json.checks as { id: number; kind: string; subject: string; url: string }[]
+    const say = async (kind: string, verdict: string, note: string) => {
+      const c = checks.find((x) => x.kind === kind)!
+      expect((await call(`/checks/${c.id}`, { cookie, body: { verdict, note } })).status).toBe(200)
+      return c
+    }
+    const summary = await say('Summary', 'wrong', 'The website does show an email, sales@some-firm.in')
+    const record = await say('Record read from a page', 'unclear', '')
+    await say('Address comparison', 'right', 'Fine')
+    type Shown = { name: string; evidence: { name: string; url: string }[]; mistakes: { kind: string; verdict: string; note: string | null; subject: string }[] }
+    const leads = (await call('/runs/1/leads', { cookie })).json.leads as Shown[]
+    const shown = leads.flatMap((l) => l.mistakes.map((m) => ({ firm: l, ...m }))).sort((a, b) => a.kind.localeCompare(b.kind))
+    expect(shown.map((m) => [m.kind, m.verdict, m.note])).toEqual([['Record read from a page', 'unclear', null], ['Summary', 'wrong', 'The website does show an email, sa••@some-firm.in']])
+    expect(shown[0]!.firm.evidence.some((e) => e.name === record.subject && e.url === record.url)).toBe(true)
+    expect(shown[1]!.firm.name).toBe(summary.subject)
+  })
   it('every join text is there in every language, in its own script', () => {
     const script = { te: /\p{Script=Telugu}/u, hi: /\p{Script=Devanagari}/u, mr: /\p{Script=Devanagari}/u }
     const all = (o: object): string[] => Object.values(o).flatMap((v) => (typeof v === 'string' ? [v] : all(v)))

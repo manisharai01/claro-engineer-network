@@ -21,8 +21,10 @@ export interface EvidenceInfo { id: number; source: string; kind: string; url: s
 export interface Lead {
   id: number; name: string; address: string | null; pin: string | null; district: string | null; phones: string[]; emails: string[]; website: string | null
   in_depth: boolean; chosen: boolean; findings: AnalystFindings | null; score: number; verdict: Verdict; result: ScoreResult
-  review: 'accepted' | 'rejected' | null; review_note: string | null; reviewed_by: string | null; evidence: EvidenceInfo[]
+  review: 'accepted' | 'rejected' | null; review_note: string | null; reviewed_by: string | null; evidence: EvidenceInfo[]; mistakes: Mistake[]
 }
+/** What the hand check found wrong, or could not decide, in the words of the AI about a firm */
+export interface Mistake { id: number; kind: string; subject: string; url: string | null; verdict: 'wrong' | 'unclear'; note: string | null }
 
 export interface Tester { id: number; label: string; link: string; sent_at: string | null; opened_at: string | null; joined_at: string | null; declined_at: string | null; decline_reason: string | null }
 export interface MemberInfo { id: number; name: string; phone: string; district: string; kind: string; years: number | null; reserved: number; code: string; points: number; trained: boolean }

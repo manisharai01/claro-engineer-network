@@ -180,11 +180,19 @@ export function createApp({ db, ai, env, start }: AppDeps) {
       const quote = quoteFor(e.data, copies.find((s) => s.id === e.snapshot_id)?.content ?? '')
       if (showsName(e.data.name, quote)) e.data.quote = quote
     }
+    // What the hand check found wrong is shown next to the words of the AI, so nobody reads a known mistake about a firm as a fact
+    const mistakes = await db.rows<{ id: number; kind: string; subject: string; url: string | null; verdict: 'wrong' | 'unclear'; note: string | null }>(
+      `SELECT id, kind, subject, url, verdict, note FROM hand_checks WHERE run_id = $1 AND verdict IN ('wrong', 'unclear') ORDER BY id`, [id])
     return c.json({
-      leads: leads.map((l) => ({
-        ...l, name: decoded(l.name), address: l.address && decoded(l.address), phones: l.phones.map(maskPhone), emails: l.emails.map(maskEmail),
-        evidence: ofThisGoal(evidence.filter((e) => e.business_id === l.id), l.findings).map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(decoded(e.data.quote)), snapshotId: e.snapshot_id })),
-      })),
+      leads: leads.map((l) => {
+        const own = ofThisGoal(evidence.filter((e) => e.business_id === l.id), l.findings)
+        const names = [l.name, ...own.map((e) => e.data.name)], urls = [l.findings?.website?.url, ...own.map((e) => e.url)]
+        return {
+          ...l, name: decoded(l.name), address: l.address && decoded(l.address), phones: l.phones.map(maskPhone), emails: l.emails.map(maskEmail),
+          evidence: own.map((e) => ({ id: e.id, source: e.source_name, kind: e.kind, url: e.url, method: e.method, matchedBy: e.matched_by, seenAt: e.seen_at, name: e.data.name, quote: maskText(decoded(e.data.quote)), snapshotId: e.snapshot_id })),
+          mistakes: mistakes.filter((m) => names.some((n) => m.subject === n || m.subject.startsWith(`${n} / `)) && (!m.url || urls.includes(m.url))).map((m) => ({ ...m, note: m.note && maskText(m.note) })),
+        }
+      }),
     })
   })
   app.post('/runs/:id/leads/:business/review', async (c) => {

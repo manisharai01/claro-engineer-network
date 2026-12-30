@@ -89,7 +89,7 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 
 ## Tests
 
-`npm test` runs 192 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
+`npm test` runs 197 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
 
 The Goa vendor list from the assignment was the check for the PDF reader: all 49 firms are read correctly, also with addresses over two or three lines, two phone numbers in one cell and five empty addresses. The automatic test uses a small invented list with the same difficulties, because real firms do not belong in the code.
 

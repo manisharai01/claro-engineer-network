@@ -143,6 +143,7 @@ th { font-size: .85rem; color: var(--soft); }
 .pts { width: 3.2rem; text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
 .evidence { list-style: none; padding: 0; margin: 0 0 .5rem; }
 .evidence li { margin-bottom: .8rem; }
+.evidence .notice { margin: .5rem 0 0; }
 blockquote { margin: .25rem 0; padding: .35rem .7rem; border-left: 3px solid var(--sun); background: #fffaf0; font-size: .88rem; overflow-wrap: anywhere; }
 
 .bar { position: relative; height: .8rem; border-radius: 99px; background: var(--grey-bg); overflow: hidden; margin: .6rem 0; }
