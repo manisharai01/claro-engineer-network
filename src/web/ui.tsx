@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from 'react'
 import type { Lang } from '../shared/join-text.ts'
+import { ahead, isNew, keep, load, look, needs, watch } from './memory.ts'
 
 /** Small shared pieces: the router, buttons that wait, notices and number formats. */
 
@@ -15,22 +16,19 @@ export function usePath() {
   useEffect(() => { const l = () => set(location.pathname); listeners.add(l); return () => { listeners.delete(l) } }, [])
   return path
 }
-export const Link = ({ to, ...rest }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) => (
-  <a href={to} {...rest} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(to) }} />
+/** Its page is read when the mouse rests on the link, so most of it is there at the click. */
+let aim: ReturnType<typeof setTimeout>
+const rest = (to: string) => { clearTimeout(aim); aim = setTimeout(() => void ahead(...needs(to)), 80) }
+export const Link = ({ to, ...more }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  <a href={to} {...more} onPointerEnter={() => rest(to)} onPointerLeave={() => clearTimeout(aim)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(to) }} />
 )
 
-/** Loads data, keeps the old data on screen while reloading. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<Error | null>(null)
-  const alive = useRef(0)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const reload = useCallback(async () => {
-    const mine = ++alive.current
-    try { const d = await load(); if (mine === alive.current) { setData(d); setError(null) } } catch (e) { if (mine === alive.current) setError(e as Error) }
-  }, deps)
-  useEffect(() => { setData(null); void reload(); return () => { alive.current++ } }, [reload])
-  return { data, error, reload, setData }
+/** The answer for this path. What is already here is shown at once, and the server is asked again. */
+export function useLoad<T>(path: string) {
+  const entry = useSyncExternalStore(watch, () => look(path))
+  const reload = useCallback(() => load(path), [path])
+  useEffect(() => { if (!isNew(path)) void load(path) }, [path])
+  return { data: (entry?.data ?? null) as T | null, error: entry?.error ?? null, reload, setData: (d: T) => keep(path, d) }
 }
 
 /** The language of the public pages. A choice made by tapping stays for the next page and the next visit. */
@@ -75,7 +73,8 @@ export const OpeningLink = ({ error }: { error: Error | null }) => (
     {!error ? <Loading /> : <><h1>This page does not open</h1><Notice tone="bad">{error.message}</Notice><p>If it stays like this, please ask the person who sent you the link for a new one.</p></>}
   </main>
 )
-export const Loading = ({ error }: { error?: Error | null }) => (error ? <Notice tone="bad">{error.message}</Notice> : <p className="muted" aria-live="polite">Loading…</p>)
+/** Grey shapes where the page will be. They are seen only when the first answer takes longer than a moment. */
+export const Loading = ({ error }: { error?: Error | null }) => (error ? <Notice tone="bad">{error.message}</Notice> : <div className="waiting" role="status" aria-label="Loading"><i /><i /><i /><i /></div>)
 export const Out = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
 
 export const rs = (n: number) => '₹' + n.toLocaleString('en-IN')

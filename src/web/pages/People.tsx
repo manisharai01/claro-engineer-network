@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
 import type { Me, Person } from '../types.ts'
 import { Button, day, Loading, Notice, Pill, useLoad } from '../ui.tsx'
 
 export default function People({ me }: { me: Me }) {
-  const { data, error, reload } = useLoad<Person[]>(() => api('/people'), [])
+  const { data, error, reload } = useLoad<Person[]>('/people')
   const [name, setName] = useState('')
   const [login, setLogin] = useState('')
   const [role, setRole] = useState<Person['role']>('reviewer')

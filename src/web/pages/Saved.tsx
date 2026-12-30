@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import type { SavedBlock, SavedCopy } from '../../shared/types.ts'
-import { api } from '../api.ts'
 import { day, Link, Loading, Notice, Out, useLoad } from '../ui.tsx'
 
 const HOW = { auto: 'Read by the program', hand: 'Saved', archive: 'Copy from the Internet Archive' }
@@ -9,10 +8,11 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
 /** Our copy of a source, as proof when the page changes. A lead opens it with ?name=, so that its row is the first thing to see. */
 export default function Saved({ id }: { id: string }) {
-  const { data, error } = useLoad<SavedCopy>(() => api(`/snapshots/${id}/view`), [id])
+  const { data, error } = useLoad<SavedCopy>(`/snapshots/${id}/view`)
   const [asked] = useState(() => new URLSearchParams(location.search).get('name') ?? '')
   const [find, setFind] = useState(asked)
-  useEffect(() => { if (data && asked) toFirst() }, [data, asked])
+  const here = !!data
+  useEffect(() => { if (here && asked) toFirst() }, [here, asked])
   if (!data) return <Loading error={error} />
   const word = plain(find)
   const hit = (row: string[]) => plain(row.join('')).includes(word)

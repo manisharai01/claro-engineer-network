@@ -3,7 +3,7 @@ import { sign, secretOf } from '../src/server/auth.ts'
 import { fromPool, type Db } from '../src/server/db.ts'
 import { aiFromEnv } from '../src/server/llm.ts'
 
-/** What the three hosted functions have in common. */
+/** What the hosted functions have in common. */
 export const db: Db = fromPool(getDatabase().pool as never)
 export const ai = aiFromEnv(process.env)
 

@@ -39,7 +39,7 @@ const loginAs = async (password: string, login = password === env.ADMIN_PASSWORD
 
 describe('login', () => {
   it('nothing of the team can be read without a login', async () => {
-    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/snapshots/1/view', '/policy', '/people']) expect((await call(p)).status, p).toBe(401)
+    for (const p of ['/me', '/runs', '/runs/1', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1', '/snapshots/1/view', '/policy', '/people', '/many?path=/me']) expect((await call(p)).status, p).toBe(401)
     for (const p of ['/runs', '/campaigns/1/approve', '/campaigns/1/reject', '/campaigns/1/testers', '/lookups', '/data/delete', '/checks/1', '/people', '/people/1/password', '/people/1/remove', '/me/name', '/me/password']) expect((await call(p, { body: {} })).status, p).toBe(401)
   })
   it('a changed cookie is refused', async () => {
@@ -215,6 +215,9 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     await call(`/testers/${t}/sent`, { cookie, body: {} })
     const link = (await call(`/runs/${id}/campaigns`, { cookie })).json.campaigns[0].testers[0].link as string
     const token = link.split('/').pop()!
+    // The screens ask for several things at once. The link must lead to the real address of the site there too.
+    const many = await app.request(`https://our-site.example/api/many?path=/runs/${id}/campaigns&path=/runs`, { headers: { cookie } })
+    expect((await many.json())[0].body.campaigns[0].testers[0].link).toBe(`https://our-site.example/join/${token}`)
 
     // From here on the tester's phone, without a login
     expect((await call(`/join/${token}`)).json).toMatchObject({ open: true, name: 'Asha', lang: 'te' })
@@ -260,6 +263,28 @@ describe('the whole way, from the typed goal to a tester who joins', () => {
     expect(await quotes()).toEqual(right)
     await db.rows(`UPDATE evidence SET data = data || jsonb_build_object('quote', '1 | ' || (data->>'name') || ' | Lake Road / 2 | Some Other Firm') WHERE kind = 'state_list'`)
     expect(await quotes()).toEqual(right)
+  })
+})
+
+describe('several questions in one request', () => {
+  const many = (paths: string[], cookie?: string) => call(`/many?${new URLSearchParams(paths.map((p) => ['path', p]))}`, { cookie })
+  it('gives the same answers as one by one', async () => {
+    const cookie = await loginAs('admin-test')
+    await addLookup(db)
+    await call('/runs', { cookie, body: { goal: 'Find 8 reliable solar installers near Hanumakonda' } })
+    await busy
+    const paths = ['/me', '/runs', '/runs/1', '/runs/1?after=5', '/runs/1/leads', '/runs/1/campaigns', '/runs/1/checks', '/lookups', '/data', '/snapshots/1/view']
+    const { json } = await many(paths, cookie)
+    for (const [i, p] of paths.entries()) expect(json[i], p).toEqual({ status: 200, body: (await call(p, { cookie })).json })
+    expect(json[3].body.steps.length).toBeLessThan(json[2].body.steps.length)
+  })
+  it('gives no more rights than one by one', async () => {
+    expect((await many(['/me', '/runs'])).status).toBe(401)
+    const status = async (paths: string[], cookie: string) => (await many(paths, cookie)).json.map((x: { status: number }) => x.status)
+    expect(await status(['/me', '/people', '/runs/99'], await loginAs('review-test'))).toEqual([200, 403, 404])
+    // Only what the pages read: no text of a saved copy with full phone numbers, no question inside a question
+    expect(await status(['/people', '/snapshots/1', '/many?path=/me', '/./many?path=/me', '/../api/many', '/logout', 'https://example.com/'], await loginAs('admin-test'))).toEqual([200, 404, 404, 404, 404, 404, 404])
+    expect((await many(Array(21).fill('/me'), await loginAs('admin-test'))).status).toBe(400)
   })
 })
 

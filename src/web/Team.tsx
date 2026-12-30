@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { api, LoginNeeded, post } from './api.ts'
+import { useEffect, useState, type FormEvent } from 'react'
+import { post } from './api.ts'
+import { fetchOthers, forget, load, look, needs } from './memory.ts'
 import Account from './pages/Account.tsx'
 import Data from './pages/Data.tsx'
 import Goal from './pages/Goal.tsx'
@@ -8,9 +9,9 @@ import Lookups from './pages/Lookups.tsx'
 import People from './pages/People.tsx'
 import Saved from './pages/Saved.tsx'
 import type { Me } from './types.ts'
-import { go, Link, Loading, Notice, useLoad, usePath } from './ui.tsx'
+import { go, Link, Notice, useLoad, usePath } from './ui.tsx'
 
-function Login({ done }: { done: () => void }) {
+function Login() {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -18,7 +19,12 @@ function Login({ done }: { done: () => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true); setError('')
-    try { await post('/login', { login, password }); done() } catch (x) { setError((x as Error).message); setBusy(false) }
+    try {
+      await post('/login', { login, password })
+      // The first page comes together with the name, so there is nothing to wait for after this
+      await load('/me', ...needs(location.pathname))
+      if (!look('/me')?.data) throw new Error('The login did not work. Please try again.')
+    } catch (x) { setError((x as Error).message); setBusy(false) }
   }
   return (
     <main className="login">
@@ -37,11 +43,14 @@ function Login({ done }: { done: () => void }) {
 
 export default function Team() {
   const path = usePath()
-  const me = useLoad<Me>(() => api('/me'), [])
-  if (me.error instanceof LoginNeeded) return <Login done={() => { void me.reload() }} />
-  if (!me.data) return <main className="page"><Loading error={me.error} /></main>
+  const me = useLoad<Me>('/me')
+  const role = me.data?.role
+  // A saved copy opens in a tab of its own and is closed again, so nothing else is read there
+  useEffect(() => { if (role && !location.pathname.startsWith('/saved/')) void fetchOthers(role) }, [role])
+  // Who was never here sees the login at once. The question to the server is on its way and wakes it up meanwhile.
+  if (!me.data) return <Login />
   const [, first, second, third] = path.split('/')
-  const logout = async () => { await post('/logout'); go('/'); await me.reload() }
+  const logout = async () => { await post('/logout'); forget({ me: true }); go('/') }
   return (
     <>
       <header className="top">

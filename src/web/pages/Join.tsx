@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LANG_NAME, offerLine, TEXT, type JoinError, type Lang } from '../../shared/join-text.ts'
 import type { OfferItemKey } from '../../shared/policy.ts'
-import { api, post, type Refused } from '../api.ts'
+import { post, type Refused } from '../api.ts'
+import { load } from '../memory.ts'
 import { go, OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
 interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: number }[]; districts: string[]; district: string; lang: Exclude<Lang, 'en'>; memberCode: string | null; declined: boolean }
@@ -9,7 +10,7 @@ interface View { name: string; open: boolean; offer: { item: OfferItemKey; qty: 
 /** The page behind the link in a message. Made for a small phone. */
 export default function Join({ token }: { token: string }) {
   const preview = new URLSearchParams(location.search).has('preview')
-  const { data: v, error } = useLoad<View>(() => api(`/join/${token}`), [token])
+  const { data: v, error } = useLoad<View>(`/join/${token}`)
   const [lang, setLang] = useLang(v?.lang)
   const [step, setStep] = useState<'form' | 'why' | 'bye'>('form')
   const [problem, setProblem] = useState('')
@@ -37,7 +38,9 @@ export default function Join({ token }: { token: string }) {
         referral: text('referral') || undefined, consent: true, consentText: t.consent, showOnBoard: !!f.get('showMe'),
       })
       setLang(lang) // kept, so that the leaderboard opens in the same language
+      await load(`/board/${code}`)
       go(`/board/${code}`)
+      void load(`/join/${token}`) // for the way back
     } catch (x) { setProblem(t[(x as Refused).key as JoinError] ?? (x as Error).message); setBusy(false) }
   }
   const sayNo = async (reason: string) => { if (!preview) await post(`/join/${token}/no`, { reason }).catch(() => {}); setStep('bye') }

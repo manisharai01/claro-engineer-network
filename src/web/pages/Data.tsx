@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
+import { forget } from '../memory.ts'
 import type { DataPage } from '../types.ts'
 import { Button, day, Loading, Notice, useLoad } from '../ui.tsx'
 
 export default function Data({ admin }: { admin: boolean }) {
-  const { data, error, setData, reload } = useLoad<DataPage>(() => api('/data'), [])
+  const { data, error, setData, reload } = useLoad<DataPage>('/data')
   const [when, setWhen] = useState<string | null>(null)
   const [word, setWord] = useState('')
   if (!data) return <Loading error={error} />
@@ -23,7 +24,7 @@ export default function Data({ admin }: { admin: boolean }) {
         <section className="card">
           <h2>Delete now</h2>
           <Notice tone="warn">This removes all goals, businesses, evidence, campaigns, members and logs. It cannot be undone. The accounts of the team stay.</Notice>
-          <div className="decide"><label>Type DELETE to confirm<input value={word} onChange={(e) => setWord(e.target.value)} /></label><Button kind="danger" disabled={word !== 'DELETE'} run={async () => { await post('/data/delete', { word }); setWord(''); await reload() }}>Delete everything</Button></div>
+          <div className="decide"><label>Type DELETE to confirm<input value={word} onChange={(e) => setWord(e.target.value)} /></label><Button kind="danger" disabled={word !== 'DELETE'} run={async () => { await post('/data/delete', { word }); forget({ me: false }); setWord(''); await reload() }}>Delete everything</Button></div>
         </section>
       ) : <p className="muted">Only an admin can delete the data by hand.</p>}
     </>

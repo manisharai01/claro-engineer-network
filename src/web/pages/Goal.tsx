@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, post } from '../api.ts'
-import type { RunInfo, StepInfo } from '../types.ts'
+import { useCallback, useEffect, useRef } from 'react'
+import { post } from '../api.ts'
+import { ahead, load, tabsOf } from '../memory.ts'
+import type { RunInfo } from '../types.ts'
 import { Button, Link, Loading, Notice, useLoad } from '../ui.tsx'
 import Campaigns from './Campaigns.tsx'
 import Checks from './Checks.tsx'
@@ -12,21 +13,28 @@ const STAGES = [['plan', 'Plan'], ['scout', 'Search'], ['analyse', 'Check'], ['c
 const TABS = [['log', 'What the AI did'], ['leads', 'Leads'], ['campaigns', 'Campaigns'], ['checks', 'Hand check']] as const
 
 export default function Goal({ id, tab }: { id: number; tab: string }) {
-  const steps = useRef<StepInfo[]>([])
-  const { data, error, reload } = useLoad<RunInfo>(async () => {
-    const r = await api<RunInfo>(`/runs/${id}?after=${steps.current.at(-1)?.id ?? 0}`)
-    steps.current = [...steps.current, ...r.steps.filter((s) => s.id > (steps.current.at(-1)?.id ?? 0))]
-    return { ...r, steps: steps.current }
-  }, [id])
-  const [version, setVersion] = useState(0)
+  const { data, error } = useLoad<RunInfo>(`/runs/${id}`)
+  // The list of goals shows the state of this one too
+  const reload = useCallback(() => load(`/runs/${id}`, '/runs'), [id])
   const working = !!data && (data.run.status === 'queued' || data.run.status === 'running')
   useEffect(() => {
     if (!working) return
-    const t = setInterval(() => void reload(), 2000)
-    return () => clearInterval(t)
+    let on = true
+    void (async () => {
+      while (on) {
+        await new Promise((r) => setTimeout(r, 2000))
+        if (on) await reload()
+      }
+    })()
+    return () => { on = false }
   }, [working, reload])
+  // The other tabs are read now, so that they open without waiting. When the work is done, everything in them is new.
+  const here = !!data
   const was = useRef(false)
-  useEffect(() => { if (was.current && !working) setVersion((v) => v + 1); was.current = working }, [working])
+  useEffect(() => {
+    if (here && !working) void (was.current ? load : ahead)(...tabsOf(id))
+    was.current = working
+  }, [id, here, working])
 
   if (!data) return <Loading error={error} />
   const { run } = data
@@ -49,9 +57,9 @@ export default function Goal({ id, tab }: { id: number; tab: string }) {
         </Notice>
       )}
       <nav className="tabs" aria-label="Goal">{TABS.map(([k, label]) => <Link key={k} to={`/goals/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}</Link>)}</nav>
-      {tab === 'leads' ? <Leads id={id} key={version} finished={!working} changed={reload} />
-        : tab === 'campaigns' ? <Campaigns id={id} key={version} working={working} started={reload} picked={data.counts.picked} />
-          : tab === 'checks' ? <Checks id={id} key={version} />
+      {tab === 'leads' ? <Leads id={id} finished={!working} />
+        : tab === 'campaigns' ? <Campaigns id={id} working={working} picked={data.counts.picked} />
+          : tab === 'checks' ? <Checks id={id} />
             : <RunLog info={data} working={working} />}
     </>
   )

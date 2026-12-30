@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
 import type { Check } from '../types.ts'
 import { Button, Link, Loading, Notice, Out, Pill, useLoad } from '../ui.tsx'
 
@@ -7,7 +7,7 @@ const NEED = 25
 const TONE = { right: 'good', wrong: 'bad', unclear: 'grey' } as const
 
 export default function Checks({ id }: { id: number }) {
-  const { data, error, reload } = useLoad<{ checks: Check[]; elsewhere: { goal: number; checked: number; right: number }[] }>(() => api(`/runs/${id}/checks`), [id])
+  const { data, error, reload } = useLoad<{ checks: Check[]; elsewhere: { goal: number; checked: number; right: number }[] }>(`/runs/${id}/checks`)
   const [at, setAt] = useState<number | null>(null)
   const [note, setNote] = useState('')
   if (!data) return <Loading error={error} />

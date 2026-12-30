@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
+import { loadFirst } from './memory.ts'
 import './style.css'
 import { usePath } from './ui.tsx'
 
@@ -7,6 +8,8 @@ import { usePath } from './ui.tsx'
 const Team = lazy(() => import('./Team.tsx'))
 const Join = lazy(() => import('./pages/Join.tsx'))
 const Board = lazy(() => import('./pages/Board.tsx'))
+
+loadFirst(location.pathname)
 
 // After an update of the site the old files are gone. A page that is still open loads itself again, but never in a loop
 addEventListener('vite:preloadError', () => {
@@ -18,7 +21,7 @@ addEventListener('vite:preloadError', () => {
 function App() {
   const [, first, second] = usePath().split('/')
   return (
-    <Suspense fallback={<p className="center muted">Loading…</p>}>
+    <Suspense fallback={null}>
       {first === 'join' && second ? <Join token={second} key={second} /> : first === 'board' && second ? <Board code={second} key={second} /> : <Team />}
     </Suspense>
   )

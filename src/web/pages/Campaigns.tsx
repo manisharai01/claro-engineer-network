@@ -3,6 +3,7 @@ import { offerCost } from '../../core/limits.ts'
 import { POLICY, type OfferItemKey } from '../../shared/policy.ts'
 import type { Messages, OfferLine } from '../../shared/types.ts'
 import { api, post } from '../api.ts'
+import { load } from '../memory.ts'
 import type { Campaign, CampaignPage, Insight, Tester } from '../types.ts'
 import { Button, day, Loading, Notice, Pill, rs, useLoad } from '../ui.tsx'
 import { WhatHelps } from '../WhatHelps.tsx'
@@ -203,11 +204,11 @@ function Card({ c, version, reload, versions }: { c: Campaign; version: number; 
   )
 }
 
-export default function Campaigns({ id, working, started, picked }: { id: number; working: boolean; started: () => Promise<void>; picked: number }) {
-  const { data, error, reload } = useLoad<CampaignPage>(() => api(`/runs/${id}/campaigns`), [id])
+export default function Campaigns({ id, working, picked }: { id: number; working: boolean; picked: number }) {
+  const { data, error } = useLoad<CampaignPage>(`/runs/${id}/campaigns`)
   if (!data) return <Loading error={error} />
-  // The label at the top of the page depends on the open drafts, so both are read again
-  const refresh = async () => { await Promise.all([reload(), started()]) }
+  // The label at the top of the page and in the list of goals depends on the open drafts, so all are read again
+  const refresh = () => load(`/runs/${id}/campaigns`, `/runs/${id}`, '/runs')
   const again = <Button confirm={data.campaigns.length ? 'Write the drafts again? Approved campaigns stay as they are, other drafts are replaced.' : undefined} disabled={working} run={async () => { await post(`/runs/${id}/campaigns`); await refresh() }}>Write the campaigns again</Button>
   if (!data.campaigns.length) return working ? <p className="muted">The AI has not reached this step yet.</p> : <><p>There is no campaign for this goal yet.</p><WhatHelps id={id} picked={picked} />{again}</>
   return (

@@ -60,6 +60,8 @@ flowchart LR
 
 The order of the steps is fixed in code ([runs.ts](src/server/runs.ts)). Every finished stage is saved, so a goal that stops goes on from there. Lists and firms that are done are not paid twice.
 
+**Pages open at once.** The browser keeps every answer while the tab is open. A page shows what is kept, asks the server again in the background and changes only when the new answer is there. The other pages are read ahead, with several answers in one request. Closing the tab or logging out deletes what was kept ([memory.ts](src/web/memory.ts)).
+
 ## Where to change things
 
 | I want to change… | File |
@@ -89,7 +91,7 @@ A **lower** money limit needs only `policy.ts`. A **higher** one also needs a ne
 
 ## Tests
 
-`npm test` runs 199 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts and deletion.
+`npm test` runs 213 tests, also on every push: offer limits, score, matching, saved portal pages, honest messages, made-up records, a page with hidden orders, sites that are down, an AI that forgets a source or opens the wrong one, a whole goal with a scripted AI, two approvals at the same moment, joining, privacy of the leaderboard, accounts, deletion and what the browser keeps.
 
 The Goa vendor list from the assignment was the check for the PDF reader: all 49 firms are read correctly, also with addresses over two or three lines, two phone numbers in one cell and five empty addresses. The automatic test uses a small invented list with the same difficulties, because real firms do not belong in the code.
 
@@ -105,6 +107,8 @@ The repository is ready for Netlify: site, functions, database and AI access com
 The two passwords are used once: the first login makes the accounts `admin` (Claro Admin) and `reviewer` (Claro Reviewer) from them. After that they are changed in the app. If the only admin password is lost, delete that row in the table `users`, and the next login makes the account from `ADMIN_PASSWORD` again.
 
 On Netlify's free plan the AI and the hosting share 300 credits a month, and at zero the site goes offline. That is why the app stops the AI at $1 in 30 days when it runs on the gateway. `AI_MONTH_LIMIT` changes this, up to $1.20. With your own Anthropic key the AI does not use these credits, and `AI_MONTH_LIMIT` is the only monthly stop. When a key is wrong, expired or out of credit, the goal stops at once with Claude's own message and can go on later.
+
+Netlify puts a quiet server to sleep, and waking it takes about three seconds. [warm.mts](netlify/functions/warm.mts) keeps it awake from 8:30 to 21:25 in India. It does not touch the database and needs less than half a credit a day.
 
 The planner and the campaign manager use Claude Opus 5.6, which needs an account with normal 30-day data retention. Everything that reads many pages uses Claude Haiku 5.5. Both can be changed with `MODEL_SMART` and `MODEL_FAST`.
 

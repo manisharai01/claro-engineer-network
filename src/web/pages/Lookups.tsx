@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { parseDeactivated, parsePortalList, textOfFile } from '../../core/portal.ts'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
+import { load } from '../memory.ts'
 import type { LookupPage } from '../types.ts'
 import { Button, day, Link, Loading, Notice, Out, place, useLoad } from '../ui.tsx'
 
@@ -13,7 +14,7 @@ const read = (f: File, how: 'text' | 'base64') => new Promise<string>((ok, no) =
 })
 
 export default function Lookups() {
-  const { data, error, reload } = useLoad<LookupPage>(() => api('/lookups'), [])
+  const { data, error } = useLoad<LookupPage>('/lookups')
   const today = new Date().toLocaleDateString('en-CA')
   const [source, setSource] = useState('pmsuryaghar')
   const [state, setState] = useState('TELANGANA')
@@ -53,7 +54,8 @@ export default function Lookups() {
         <label>{{ pdf: 'PDF file', page: 'The saved page', text: 'Or a file' }[s.kind]}<input key={picks} type="file" accept={s.kind === 'pdf' ? '.pdf,application/pdf' : '.html,.htm,.mhtml,.txt,text/html,text/plain'} onChange={async (e) => { const f = e.target.files?.[0]; if (f) await choose(f) }} /></label>
         <Button kind="main" disabled={(!file && text.length < 20) || !when || (s.perDistrict && !district)} run={async () => {
           const r = await post<{ read: number; unit: string }>('/lookups', { source, state: inState, district: s.perDistrict ? district : '', day: when, ...(s.kind === 'pdf' ? { file } : { text: file || text }) })
-          setSaid({ good: true, text: `${r.read} ${r.read === 1 ? r.unit.slice(0, -1) : r.unit} read and saved.` }); empty(); await reload()
+          setSaid({ good: true, text: `${r.read} ${r.read === 1 ? r.unit.slice(0, -1) : r.unit} read and saved.` }); empty()
+          await load('/lookups', '/runs') // the page of the goals says for which districts a list is saved
         }}>Read and save</Button>
         {said && <Notice tone={said.good ? 'good' : 'bad'}>{said.text}</Notice>}
       </section>

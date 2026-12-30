@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { LANG_NAME, offerLine, TEXT, type Lang } from '../../shared/join-text.ts'
 import { POLICY, type OfferItemKey } from '../../shared/policy.ts'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
+import { forget as forgetAll } from '../memory.ts'
 import { OpeningLink, place, useLang, useLoad } from '../ui.tsx'
 
 type Level = 'Starter' | 'Silver' | 'Gold'
@@ -13,7 +14,7 @@ interface View {
 
 /** The leaderboard of one district. First names and points only. */
 export default function Board({ code }: { code: string }) {
-  const { data: v, error } = useLoad<View>(() => api(`/board/${code}`), [code])
+  const { data: v, error } = useLoad<View>(`/board/${code}`)
   const [lang, setLang] = useLang(v?.lang)
   const [gone, setGone] = useState(false)
   const [problem, setProblem] = useState('')
@@ -22,7 +23,7 @@ export default function Board({ code }: { code: string }) {
   if (!v) return <OpeningLink error={error} />
   const forget = async () => {
     if (!window.confirm(t.forgetSure)) return
-    try { await post(`/board/${code}/forget`); setGone(true) } catch (e) { setProblem((e as Error).message) }
+    try { await post(`/board/${code}/forget`); setGone(true); forgetAll({ me: false }) } catch (e) { setProblem((e as Error).message) }
   }
   const P = POLICY.points
   return (

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { api, post } from '../api.ts'
+import { post } from '../api.ts'
+import { load } from '../memory.ts'
 import type { EvidenceInfo, Lead, Mistake } from '../types.ts'
 import { Button, day, Loading, Notice, Out, Pill, place, useLoad } from '../ui.tsx'
 import { WhatHelps } from '../WhatHelps.tsx'
@@ -59,8 +60,8 @@ function Details({ lead: l, runId, done }: { lead: Lead; runId: number; done: ()
   )
 }
 
-export default function Leads({ id, finished, changed }: { id: number; finished: boolean; changed: () => Promise<void> }) {
-  const { data, error, reload } = useLoad<{ leads: Lead[] }>(() => api(`/runs/${id}/leads`), [id])
+export default function Leads({ id, finished }: { id: number; finished: boolean }) {
+  const { data, error } = useLoad<{ leads: Lead[] }>(`/runs/${id}/leads`)
   const [pick, setShow] = useState<'picked' | 'verified' | 'needs_review' | 'not_enough_evidence' | 'all' | null>(null)
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<number | null>(null)
@@ -95,7 +96,7 @@ export default function Leads({ id, finished, changed }: { id: number; finished:
                 {l.review && <Pill tone={l.review === 'accepted' ? 'good' : 'bad'}>{l.review === 'accepted' ? 'Accepted' : 'Rejected'}</Pill>}
                 <Pill tone={tone}>{label}</Pill>
               </button>
-              {open === l.id && <Details lead={l} runId={id} done={async () => { setDecided(true); await reload(); await changed() }} />}
+              {open === l.id && <Details lead={l} runId={id} done={async () => { setDecided(true); await load(`/runs/${id}/leads`, `/runs/${id}`, '/runs') }} />}
             </li>
           )
         })}

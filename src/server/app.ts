@@ -104,6 +104,17 @@ export function createApp({ db, ai, env, start }: AppDeps) {
     await next()
   })
   app.get('/me', (c) => c.json({ ...c.get('user'), ai: aiState(), models: ai.models }))
+  // All that a page needs, in one answer. Every part goes through the same checks as a request of its own.
+  const PART = /^\/(me|runs|lookups|data|people|runs\/\d+(\?after=\d+|\/(leads|campaigns|checks))?|snapshots\/\d+\/view)$/
+  app.get('/many', async (c) => {
+    const parts = c.req.queries('path') ?? []
+    if (parts.length > 20) throw new C.UserError('Too many at once.')
+    return c.json(await Promise.all(parts.map(async (p) => {
+      if (!PART.test(p)) return { status: 404, body: { error: 'Not found.' } }
+      const res = await app.request(new URL(`/api${p}`, c.req.url).href, { headers: { cookie: c.req.header('cookie')! } })
+      return { status: res.status, body: await res.json() }
+    })))
+  })
   app.post('/logout', (c) => { deleteCookie(c, COOKIE, { path: '/' }); return c.json({ ok: true }) })
 
   // People

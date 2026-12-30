@@ -17,7 +17,14 @@ small { display: block; font-weight: 400; }
 .nowrap { white-space: nowrap; }
 .grow { flex: 1; min-width: 0; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.center { text-align: center; padding: 4rem 1rem; }
+/* Grey shapes in place of a page that is not here yet. They wait a moment, so a quick page does not flash. */
+.waiting { display: grid; gap: .8rem; opacity: 0; animation: appear .25s .3s forwards; }
+.waiting i { height: 3.6rem; border-radius: 12px; background: linear-gradient(90deg, var(--grey-bg) 30%, #f7f9f5 50%, var(--grey-bg) 70%) 0 0 / 300% 100%; animation: shine 1.6s linear infinite; }
+.waiting i:first-child { height: 1.7rem; width: 55%; border-radius: 8px; }
+.waiting i:nth-child(2) { height: 8rem; }
+.mobile .waiting { padding-top: 3.5rem; }
+@keyframes appear { to { opacity: 1; } }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 :focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 
@@ -217,4 +224,4 @@ blockquote { margin: .25rem 0; padding: .35rem .7rem; border-left: 3px solid var
   .cards td:empty { display: none; }
 }
 @media (max-width: 900px) { .tester-actions select { font-size: 1rem; } }
-@media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .live::before, .waiting i { animation: none; } }
